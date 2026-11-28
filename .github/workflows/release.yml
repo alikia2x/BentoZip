@@ -21,13 +21,13 @@ concurrency:
 jobs:
   verify:
     name: Verify source, version and tests
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     outputs:
       release_version: ${{ steps.version.outputs.release_version }}
       marketing_version: ${{ steps.version.outputs.marketing_version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify version against Xcode MARKETING_VERSION
         id: version
@@ -64,7 +64,7 @@ jobs:
           fi
 
       - name: Cache bento7z dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: engine/bento7z/build/_deps
           key: bento7z-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/bento7z/CMakeLists.txt') }}
@@ -83,15 +83,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install website dependencies
         run: pnpm --dir website install --frozen-lockfile || pnpm --dir website install
@@ -102,7 +102,7 @@ jobs:
   build:
     name: Build macOS Universal release
     needs: [verify, verify_website]
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       MACOS_DEVELOPER_ID: ${{ secrets.MACOS_DEVELOPER_ID }}
@@ -110,10 +110,10 @@ jobs:
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache bento7z dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: engine/bento7z/build/_deps
           key: bento7z-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('engine/bento7z/CMakeLists.txt') }}
@@ -203,7 +203,7 @@ jobs:
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: BentoZip-${{ needs.verify.outputs.release_version }}-macos-universal
           path: |
@@ -220,10 +220,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: BentoZip-${{ needs.verify.outputs.release_version }}-macos-universal
           path: release-assets
