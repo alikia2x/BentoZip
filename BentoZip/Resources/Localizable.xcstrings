@@ -293,6 +293,9 @@
     "10 MB" : {
 
     },
+    "50 MB" : {
+
+    },
     "100 MB" : {
 
     },
@@ -558,36 +561,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "压缩包校验通过"
-          }
-        }
-      }
-    },
-    "File exceeds the preview size limit." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件超过预览大小上限。"
-          }
-        }
-      }
-    },
-    "Maximum Preview Size" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "预览文件大小上限"
-          }
-        }
-      }
-    },
-    "Unlimited" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不限制"
           }
         }
       }
@@ -2296,6 +2269,16 @@
         }
       }
     },
+    "File exceeds the preview size limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件超过预览大小上限。"
+          }
+        }
+      }
+    },
     "Filename Encoding" : {
       "localizations" : {
         "en" : {
@@ -2995,6 +2978,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "锁定保险库"
+          }
+        }
+      }
+    },
+    "Maximum Preview Size" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览文件大小上限"
           }
         }
       }
@@ -3725,7 +3718,6 @@
       }
     },
     "Preview" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4636,6 +4628,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "卸载"
+          }
+        }
+      }
+    },
+    "Unlimited" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不限制"
           }
         }
       }

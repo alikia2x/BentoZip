@@ -18,7 +18,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate {
         self.transferManager = transferManager
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 84),
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 84),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

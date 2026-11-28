@@ -6,6 +6,7 @@ import SwiftUI
 /// Stacks concurrent tasks vertically with fixed non-jumping spacing and an expandable 7-Zip-style stats drawer.
 struct TransferWindowView: View {
     let transferManager: TransferManager
+    var initiallyExpanded: Bool = false
 
     var body: some View {
         Group {
@@ -15,15 +16,15 @@ struct TransferWindowView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                .frame(width: 400, height: 72)
+                .frame(width: 440, height: 72)
             } else if transferManager.tasks.count > 3 {
                 ScrollView(.vertical) {
                     taskList
                 }
-                .frame(width: 400, height: 340)
+                .frame(width: 440, height: 340)
             } else {
                 taskList
-                    .frame(width: 400)
+                    .frame(width: 440)
                     .fixedSize(horizontal: true, vertical: true)
             }
         }
@@ -35,7 +36,7 @@ struct TransferWindowView: View {
                 if index > 0 {
                     Divider()
                 }
-                TransferTaskRowView(task: task)
+                TransferTaskRowView(task: task, isExpanded: initiallyExpanded)
             }
         }
     }
@@ -43,7 +44,12 @@ struct TransferWindowView: View {
 
 private struct TransferTaskRowView: View {
     let task: TransferTask
-    @State private var isExpanded = false
+    @State private var isExpanded: Bool
+
+    init(task: TransferTask, isExpanded: Bool = false) {
+        self.task = task
+        _isExpanded = State(initialValue: isExpanded)
+    }
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -221,6 +227,8 @@ private struct TransferTaskRowView: View {
                 .foregroundStyle(.primary)
                 .monospacedDigit()
                 .lineLimit(1)
+                .allowsTightening(true)
+                .minimumScaleFactor(0.85)
         }
         .font(.system(size: 11))
         .frame(maxWidth: .infinity)
@@ -276,4 +284,59 @@ private struct TransferTaskRowView: View {
         }
         return String(format: "%02d:%02d", minutes, secs)
     }
+}
+
+#Preview("Large Archive Stats") {
+    let manager = TransferManager()
+    let task = TransferTask(
+        kind: .compress,
+        title: "Compressing...",
+        totalBytes: 772_130_000_000,
+        totalFiles: 12,
+        destinationURL: URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Documents (Local)/中V档案馆-SQLite归档.zip")
+    )
+    task.fractionCompleted = 0.15
+    task.currentFileName = "cvsa-archive.db-wal"
+    task.elapsedSeconds = 77
+    task.processedBytes = 112_490_000_000
+    task.processedFiles = 3
+    task.compressedBytes = 2_970_000_000
+    task.bytesPerSecond = 148_600_000
+    manager.register(task)
+
+    return TransferWindowView(transferManager: manager, initiallyExpanded: true)
+}
+
+#Preview("Concurrent Tasks") {
+    let manager = TransferManager()
+    let t1 = TransferTask(
+        kind: .compress,
+        title: "Compressing Release-Kit-v2.4.zip",
+        totalBytes: 1_480_000_000,
+        totalFiles: 428,
+        destinationURL: URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Desktop/Release-Kit-v2.4.zip")
+    )
+    t1.fractionCompleted = 0.64
+    t1.currentFileName = "Brand-Assets/AppIcon-Master.png"
+    t1.elapsedSeconds = 9
+    t1.processedBytes = 947_200_000
+    t1.processedFiles = 274
+    t1.compressedBytes = 511_500_000
+    t1.bytesPerSecond = 142_600_000
+
+    let t2 = TransferTask(
+        kind: .extract,
+        title: "Extracting Design-System-v4.2.tar.gz",
+        totalBytes: 1_900_000,
+        totalFiles: 15
+    )
+    t2.fractionCompleted = 0.82
+    t2.currentFileName = "Foundations/Colors.json"
+
+    manager.register(t1)
+    manager.register(t2)
+
+    return TransferWindowView(transferManager: manager, initiallyExpanded: true)
 }
