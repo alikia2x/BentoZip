@@ -124,6 +124,38 @@ echo "==> Step 3: Staging app bundle to ${APP_OUT}"
 rm -rf "${APP_OUT}"
 ditto "${BUILT_APP}" "${APP_OUT}"
 
+# Xcode 16.4 (macos-15 runner) does not compile Xcode 26+ .icon bundles into .icns.
+# Fallback to generating appicon.icns directly from the full-bleed master artwork when missing.
+if [ ! -f "${APP_OUT}/Contents/Resources/appicon.icns" ]; then
+  ICON_SRC="${ROOT_DIR}/BentoZip/appicon.icon/Assets/#2 2 2.png"
+  if [ -f "${ICON_SRC}" ]; then
+    echo "==> Generating fallback appicon.icns from ${ICON_SRC}"
+    ICONSET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bentoZip-iconset.XXXXXX").iconset"
+    mkdir -p "${ICONSET_DIR}"
+    sips -z 16 16     "${ICON_SRC}" --out "${ICONSET_DIR}/icon_16x16.png"      >/dev/null
+    sips -z 32 32     "${ICON_SRC}" --out "${ICONSET_DIR}/icon_16x16@2x.png"   >/dev/null
+    sips -z 32 32     "${ICON_SRC}" --out "${ICONSET_DIR}/icon_32x32.png"      >/dev/null
+    sips -z 64 64     "${ICON_SRC}" --out "${ICONSET_DIR}/icon_32x32@2x.png"   >/dev/null
+    sips -z 128 128   "${ICON_SRC}" --out "${ICONSET_DIR}/icon_128x128.png"    >/dev/null
+    sips -z 256 256   "${ICON_SRC}" --out "${ICONSET_DIR}/icon_128x128@2x.png" >/dev/null
+    sips -z 256 256   "${ICON_SRC}" --out "${ICONSET_DIR}/icon_256x256.png"    >/dev/null
+    sips -z 512 512   "${ICON_SRC}" --out "${ICONSET_DIR}/icon_256x256@2x.png" >/dev/null
+    sips -z 512 512   "${ICON_SRC}" --out "${ICONSET_DIR}/icon_512x512.png"    >/dev/null
+    cp "${ICON_SRC}" "${ICONSET_DIR}/icon_512x512@2x.png"
+    iconutil -c icns "${ICONSET_DIR}" -o "${APP_OUT}/Contents/Resources/appicon.icns"
+    rm -rf "${ICONSET_DIR}"
+    /usr/libexec/PlistBuddy -c "Delete :CFBundleIconFile" "${APP_OUT}/Contents/Info.plist" >/dev/null 2>&1 || true
+    /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string appicon" "${APP_OUT}/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "${APP_OUT}/Contents/Info.plist" >/dev/null 2>&1 || true
+    /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string appicon" "${APP_OUT}/Contents/Info.plist"
+  fi
+fi
+
+if [ ! -f "${APP_OUT}/Contents/Resources/appicon.icns" ] && [ ! -f "${APP_OUT}/Contents/Resources/AppIcon.icns" ]; then
+  echo "error: Missing compiled .icns icon in ${APP_OUT}/Contents/Resources" >&2
+  exit 1
+fi
+
 sign_with_clean_entitlements() {
   local target_path="$1"
   local tmp_ent
