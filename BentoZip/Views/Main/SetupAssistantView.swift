@@ -8,6 +8,7 @@ final class SetupAssistantWindowController: NSObject, NSWindowDelegate {
     static let hasCompletedSetupKey = "BentoZipHasCompletedSetup"
 
     private var window: NSWindow?
+    private var hostingController: NSHostingController<SetupAssistantView>?
     private var hasCheckedColdLaunch = false
 
     var hasCompletedSetup: Bool {
@@ -46,7 +47,10 @@ final class SetupAssistantWindowController: NSObject, NSWindowDelegate {
     func show() {
         SystemIntegrationService.shared.refreshAllStatuses()
 
-        if let existing = window {
+        let rootView = makeRootView()
+        if let existing = window, let hosting = hostingController {
+            hosting.rootView = rootView
+            resizeToFit(existing, hosting: hosting)
             positionWindow(existing)
             existing.makeKeyAndOrderFront(nil)
             clearInitialFocus(in: existing)
@@ -54,32 +58,23 @@ final class SetupAssistantWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let rootView = SetupAssistantView(
-            integration: SystemIntegrationService.shared,
-            isInitialOnboarding: !hasCompletedSetup,
-            onFinish: { [weak self] in
-                self?.markCompletedAndClose()
-            }
-        )
         let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = [.preferredContentSize]
         let created = NSWindow(contentViewController: hosting)
-        created.title = String(localized: "BentoZip Setup")
-        created.styleMask = [.titled, .closable]
+        created.styleMask = [.titled, .closable, .fullSizeContentView]
+        created.titleVisibility = .hidden
+        created.titlebarAppearsTransparent = true
+        created.isMovableByWindowBackground = true
         created.isReleasedWhenClosed = false
-        created.setContentSize(NSSize(width: 540, height: 590))
         created.delegate = self
+        self.hostingController = hosting
         self.window = created
+
+        resizeToFit(created, hosting: hosting)
         positionWindow(created)
         created.makeKeyAndOrderFront(nil)
         clearInitialFocus(in: created)
         NSApp.activate(ignoringOtherApps: true)
-    }
-
-    private func clearInitialFocus(in setupWindow: NSWindow) {
-        setupWindow.makeFirstResponder(nil)
-        DispatchQueue.main.async { [weak setupWindow] in
-            setupWindow?.makeFirstResponder(nil)
-        }
     }
 
     func markCompletedAndClose() {
@@ -89,6 +84,28 @@ final class SetupAssistantWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         hasCompletedSetup = true
+    }
+
+    private func makeRootView() -> SetupAssistantView {
+        SetupAssistantView(
+            integration: SystemIntegrationService.shared,
+            isInitialOnboarding: !hasCompletedSetup,
+            onFinish: { [weak self] in
+                self?.markCompletedAndClose()
+            }
+        )
+    }
+
+    private func resizeToFit(_ window: NSWindow, hosting: NSHostingController<SetupAssistantView>) {
+        let fittingSize = hosting.sizeThatFits(in: NSSize(width: 460, height: 1000))
+        window.setContentSize(NSSize(width: 460, height: fittingSize.height))
+    }
+
+    private func clearInitialFocus(in setupWindow: NSWindow) {
+        setupWindow.makeFirstResponder(nil)
+        DispatchQueue.main.async { [weak setupWindow] in
+            setupWindow?.makeFirstResponder(nil)
+        }
     }
 
     private func positionWindow(_ setupWindow: NSWindow) {
@@ -113,373 +130,196 @@ struct SetupAssistantView: View {
     let isInitialOnboarding: Bool
     var onFinish: () -> Void
 
-    @State private var showFormatDetails = false
+    private var activeErrorMessage: String? {
+        integration.formatErrorMessage ?? integration.servicesErrorMessage ?? integration.cliErrorMessage
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            headerView
+            heroHeader
+                .padding(.top, 34)
+                .padding(.bottom, 22)
+
+            groupedRows
                 .padding(.horizontal, 24)
-                .padding(.top, 22)
-                .padding(.bottom, 16)
 
-            Divider()
-
-            ScrollView(.vertical) {
-                VStack(spacing: 14) {
-                    defaultAppCard
-                    finderContextMenuCard
-                    cliToolCard
-                }
-                .padding(20)
+            if let error = activeErrorMessage {
+                Text(error)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 12)
             }
 
-            Divider()
-
-            footerView
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-                .background(.bar)
+            Button(action: onFinish) {
+                Text(isInitialOnboarding ? "Get Started" : "Done")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
         }
-        .frame(width: 540, height: 590)
+        .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
         .onAppear {
             integration.refreshAllStatuses()
         }
     }
 
-    private var headerView: some View {
-        HStack(spacing: 14) {
+    private var heroHeader: some View {
+        VStack(spacing: 10) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 52, height: 52)
+                .frame(width: 68, height: 68)
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isInitialOnboarding ? "Welcome to BentoZip" : "BentoZip System Setup")
-                    .font(.system(size: 18, weight: .bold))
+            Text(isInitialOnboarding ? "Welcome to BentoZip" : "System Integration")
+                .font(.system(size: 22, weight: .bold))
+                .tracking(-0.3)
 
-                Text("Set BentoZip as your default archive app and connect Finder right-click actions.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer()
+            Text(
+                isInitialOnboarding
+                    ? "Set up Finder and default app integration."
+                    : "Manage default handler, Finder menu, and CLI."
+            )
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
         }
+        .padding(.horizontal, 28)
     }
 
-    private var defaultAppCard: some View {
-        setupCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "doc.zipper")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 24)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text("Default Archive Application")
-                                .font(.system(size: 13.5, weight: .semibold))
-
-                            statusPill(
-                                title: integration.allFamiliesDefault
-                                    ? String(localized: "All Set")
-                                    : String(localized: "\(integration.defaultFamilyCount)/\(integration.totalFamilyCount) Configured"),
-                                isPositive: integration.allFamiliesDefault
-                            )
-                        }
-
-                        Text("Open ZIP, 7z, RAR, TAR, Zstandard, and Apple Archive files in BentoZip when double-clicked in Finder.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer()
-                }
-
-                if let error = integration.formatErrorMessage {
-                    Text(error)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.red)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            showFormatDetails.toggle()
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .rotationEffect(.degrees(showFormatDetails ? 90 : 0))
-
-                            Text("Customize by Format")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.primary)
-
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-
-                    if showFormatDetails {
-                        VStack(spacing: 6) {
-                            ForEach(ArchiveFormatFamily.allFamilies) { family in
-                                let isDefault = integration.defaultFamilyStatus[family.id] == true
-                                HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(family.title)
-                                            .font(.system(size: 12, weight: .medium))
-                                        Text(family.extensionsSummary)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(.secondary)
-                                    }
-
-                                    Spacer()
-
-                                    if isDefault {
-                                        Label("Default", systemImage: "checkmark.circle.fill")
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(.green)
-                                    } else {
-                                        Button("Set as Default") {
-                                            Task {
-                                                await integration.setDefaultApplication(for: [family])
-                                            }
-                                        }
-                                        .controlSize(.small)
-                                        .disabled(integration.isUpdatingDefaults)
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                            }
-                        }
-                        .padding(.top, 4)
-                    }
-                }
-
-                HStack {
-                    Spacer()
-
-                    if integration.isUpdatingDefaults {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-
-                    Button("Set All as Default") {
+    private var groupedRows: some View {
+        VStack(spacing: 0) {
+            integrationRow(
+                icon: "doc.zipper",
+                tint: .accentColor,
+                title: "Default Archive App",
+                subtitle: "ZIP, 7z, RAR, TAR, ZST, and more"
+            ) {
+                if integration.isUpdatingDefaults {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if integration.allFamiliesDefault {
+                    completedLabel("Configured")
+                } else {
+                    Button("Set Default") {
                         Task {
                             await integration.setDefaultApplication(for: ArchiveFormatFamily.allFamilies)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(integration.isUpdatingDefaults || integration.allFamiliesDefault)
+                    .controlSize(.regular)
                 }
             }
-        }
-    }
 
-    private var finderContextMenuCard: some View {
-        setupCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "contextualmenu.and.cursorarrow")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 24)
+            Divider()
+                .padding(.leading, 58)
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text("Finder Right-Click Menu & Services")
-                                .font(.system(size: 13.5, weight: .semibold))
-
-                            if integration.isFinderExtensionAvailable {
-                                statusPill(
-                                    title: integration.isFinderExtensionEnabled
-                                        ? String(localized: "Enabled")
-                                        : String(localized: "Needs Approval"),
-                                    isPositive: integration.isFinderExtensionEnabled
-                                )
-                            }
-                        }
-
-                        Text("Add Compress, Extract Here, and Browse actions to Finder's context menu, Services menu, Quick Look, and Spotlight.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer()
-                }
-
-                if integration.isFinderExtensionAvailable && !integration.isFinderExtensionEnabled {
-                    Text("macOS requires enabling Finder extensions in System Settings. Click below, turn on BentoZip Finder Extension, then return to this window.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let error = integration.servicesErrorMessage {
-                    Text(error)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.red)
-                } else if let message = integration.servicesStatusMessage {
-                    Text(message)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
-
-                HStack(spacing: 8) {
-                    Spacer()
-
-                    if integration.isRefreshingServices {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-
-                    Button("Refresh Services") {
-                        Task {
-                            await integration.registerBundleAndRefreshServices()
-                        }
-                    }
-                    .controlSize(.small)
-                    .disabled(integration.isRefreshingServices)
-
-                    Button("Enable in System Settings…") {
+            integrationRow(
+                icon: "contextualmenu.and.cursorarrow",
+                tint: .accentColor,
+                title: "Finder Right-Click Menu",
+                subtitle: "Compress and extract directly from Finder"
+            ) {
+                if !integration.isFinderExtensionAvailable {
+                    Text("Unavailable")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                } else if integration.isFinderExtensionEnabled {
+                    completedLabel("Enabled")
+                } else {
+                    Button("Enable…") {
                         Task {
                             await integration.openFinderExtensionSettings()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .controlSize(.regular)
                 }
             }
-        }
-    }
 
-    private var cliToolCard: some View {
-        setupCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 24)
+            Divider()
+                .padding(.leading, 58)
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text("Command-Line Tool")
-                                .font(.system(size: 13.5, weight: .semibold))
-
-                            statusPill(
-                                title: integration.isCLIInstalled
-                                    ? String(localized: "Installed")
-                                    : String(localized: "Optional"),
-                                isPositive: integration.isCLIInstalled
-                            )
-                        }
-
-                        Text("Install the bentozip wrapper at \(CLIToolInstaller.defaultInstallPath) to inspect, extract, or create archives from Terminal.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Spacer()
-                }
-
-                if let error = integration.cliErrorMessage {
-                    Text(error)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.red)
-                } else if let message = integration.cliSuccessMessage {
-                    Text(message)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                }
-
-                HStack(spacing: 8) {
-                    Spacer()
-
-                    if integration.isUpdatingCLI {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-
-                    if integration.isCLIInstalled {
-                        Button("Uninstall") {
-                            Task {
-                                await integration.uninstallCLITool()
-                            }
-                        }
+            integrationRow(
+                icon: "terminal",
+                tint: .secondary,
+                title: "Command-Line Tool",
+                subtitle: "Use bentozip from Terminal"
+            ) {
+                if integration.isUpdatingCLI {
+                    ProgressView()
                         .controlSize(.small)
-                        .disabled(integration.isUpdatingCLI)
-                    } else {
-                        Button("Install CLI Tool…") {
-                            Task {
-                                await integration.installCLITool()
-                            }
+                } else if integration.isCLIInstalled {
+                    completedLabel("Installed")
+                } else {
+                    Button("Install…") {
+                        Task {
+                            await integration.installCLITool()
                         }
-                        .controlSize(.small)
-                        .disabled(integration.isUpdatingCLI)
                     }
+                    .controlSize(.regular)
                 }
             }
         }
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.8))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 0.75)
+        )
     }
 
-    private var footerView: some View {
-        HStack(spacing: 10) {
-            Text("Reopen anytime from BentoZip › Setup Assistant… or Settings.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+    private func integrationRow<Trailing: View>(
+        icon: String,
+        tint: Color,
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(tint.opacity(0.12))
+                    .frame(width: 32, height: 32)
 
-            Spacer()
-
-            if isInitialOnboarding {
-                Button("Skip for Now") {
-                    onFinish()
-                }
-                .keyboardShortcut(.cancelAction)
+                Image(systemName: icon)
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(tint)
             }
 
-            Button("Done") {
-                onFinish()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
+
+            Spacer(minLength: 12)
+
+            trailing()
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
-    private func setupCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.65), lineWidth: 0.75)
-            )
-    }
-
-    private func statusPill(title: String, isPositive: Bool) -> some View {
-        Text(title)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(isPositive ? Color.green : Color.secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(
-                Capsule()
-                    .fill(isPositive ? Color.green.opacity(0.14) : Color.primary.opacity(0.07))
-            )
+    private func completedLabel(_ title: LocalizedStringKey) -> some View {
+        Label(title, systemImage: "checkmark.circle.fill")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.green)
     }
 }

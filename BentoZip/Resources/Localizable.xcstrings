@@ -1,12 +1,7 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "" : {
-
-    },
-    "--" : {
-
-    },
+    "" : {},
     "\"%@\" passed integrity verification (%lld items)." : {
       "localizations" : {
         "en" : {
@@ -39,45 +34,7 @@
         }
       }
     },
-    "(Empty file)" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(Empty file)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "（空文件）"
-          }
-        }
-      }
-    },
-    "*.log" : {
-
-    },
-    "%@" : {
-
-    },
-    "%@ - %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ - %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ - %@"
-          }
-        }
-      }
-    },
+    "%@" : {},
     "%@ (default)" : {
       "localizations" : {
         "en" : {
@@ -100,6 +57,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@（只读）"
+          }
+        }
+      }
+    },
+    "%@ - %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ - %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ - %@"
           }
         }
       }
@@ -259,6 +232,7 @@
         }
       }
     },
+    "%lld%%" : {},
     "%lld/%lld Configured" : {
       "localizations" : {
         "en" : {
@@ -275,12 +249,26 @@
         }
       }
     },
-    "%lld%%" : {
-
+    "(Empty file)" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(Empty file)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（空文件）"
+          }
+        }
+      }
     },
-    "1 GB" : {
-
-    },
+    "*.log" : {},
+    "--" : {},
+    "1 GB" : {},
     "1 match" : {
       "localizations" : {
         "en" : {
@@ -297,27 +285,13 @@
         }
       }
     },
-    "2 GB" : {
-
-    },
-    "4 GB" : {
-
-    },
-    "7z" : {
-
-    },
-    "10 MB" : {
-
-    },
-    "50 MB" : {
-
-    },
-    "100 MB" : {
-
-    },
-    "500 MB" : {
-
-    },
+    "10 MB" : {},
+    "100 MB" : {},
+    "2 GB" : {},
+    "4 GB" : {},
+    "50 MB" : {},
+    "500 MB" : {},
+    "7z" : {},
     "A New Version is Available" : {
       "localizations" : {
         "en" : {
@@ -357,22 +331,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加"
-          }
-        }
-      }
-    },
-    "Add Compress, Extract Here, and Browse actions to Finder's context menu, Services menu, Quick Look, and Spotlight." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Compress, Extract Here, and Browse actions to Finder's context menu, Services menu, Quick Look, and Spotlight."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在访达右键菜单与“服务”菜单中添加压缩、解压到当前目录和浏览功能，并关联快速查看与聚焦索引。"
           }
         }
       }
@@ -509,9 +467,7 @@
         }
       }
     },
-    "Apple Archive" : {
-
-    },
+    "Apple Archive" : {},
     "Apply to all remaining conflicts" : {
       "localizations" : {
         "en" : {
@@ -826,9 +782,7 @@
         }
       }
     },
-    "BentoZip" : {
-
-    },
+    "BentoZip" : {},
     "BentoZip is Up to Date" : {
       "localizations" : {
         "en" : {
@@ -841,38 +795,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "BentoZip 已是最新版本"
-          }
-        }
-      }
-    },
-    "BentoZip Setup" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BentoZip Setup"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BentoZip 初始化设置"
-          }
-        }
-      }
-    },
-    "BentoZip System Setup" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BentoZip System Setup"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BentoZip 系统集成设置"
           }
         }
       }
@@ -1282,6 +1204,22 @@
         }
       }
     },
+    "Compress and extract directly from Finder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compress and extract directly from Finder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在访达中右键快速压缩、解压与浏览"
+          }
+        }
+      }
+    },
     "Compress each item separately" : {
       "localizations" : {
         "en" : {
@@ -1419,6 +1357,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "压缩级别"
+          }
+        }
+      }
+    },
+    "Configured" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configured"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配置"
           }
         }
       }
@@ -1631,22 +1585,6 @@
         }
       }
     },
-    "Customize by Format" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Customize by Format"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按格式单独设置"
-          }
-        }
-      }
-    },
     "Date Modified" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1701,22 +1639,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认压缩应用"
-          }
-        }
-      }
-    },
-    "Default Archive Application" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default Archive Application"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认压缩软件"
           }
         }
       }
@@ -1943,9 +1865,7 @@
         }
       }
     },
-    "DMG" : {
-
-    },
+    "DMG" : {},
     "Do you want to replace the existing file, keep both, or skip it?" : {
       "localizations" : {
         "en" : {
@@ -2138,6 +2058,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已启用"
+          }
+        }
+      }
+    },
+    "Enable…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去开启…"
           }
         }
       }
@@ -2534,22 +2470,6 @@
         }
       }
     },
-    "Find…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Find…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查找…"
-          }
-        }
-      }
-    },
     "Finder Context Menu" : {
       "localizations" : {
         "en" : {
@@ -2582,34 +2502,34 @@
         }
       }
     },
-    "Finder Right-Click Menu & Services" : {
+    "Finder Right-Click Menu" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finder Right-Click Menu & Services"
+            "value" : "Finder Right-Click Menu"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "访达右键菜单与系统服务"
+            "value" : "访达右键菜单"
           }
         }
       }
     },
-    "Finish Setup…" : {
+    "Find…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finish Setup…"
+            "value" : "Find…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "完成初始化…"
+            "value" : "查找…"
           }
         }
       }
@@ -2742,6 +2662,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "生成强密码"
+          }
+        }
+      }
+    },
+    "Get Started" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Started"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始使用"
           }
         }
       }
@@ -2902,22 +2838,6 @@
         }
       }
     },
-    "Install the bentozip wrapper at %@ to inspect, extract, or create archives from Terminal." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install the bentozip wrapper at %@ to inspect, extract, or create archives from Terminal."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 %@ 安装 bentozip 命令行工具，以便在终端中查看、解压或创建压缩包。"
-          }
-        }
-      }
-    },
     "Installed" : {
       "localizations" : {
         "en" : {
@@ -2962,6 +2882,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已安装：%@，最新版本：%@"
+          }
+        }
+      }
+    },
+    "Install…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装…"
           }
         }
       }
@@ -3333,18 +3269,18 @@
         }
       }
     },
-    "macOS requires enabling Finder extensions in System Settings. Click below, turn on BentoZip Finder Extension, then return to this window." : {
+    "Manage default handler, Finder menu, and CLI." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS requires enabling Finder extensions in System Settings. Click below, turn on BentoZip Finder Extension, then return to this window."
+            "value" : "Manage default handler, Finder menu, and CLI."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "macOS 需要在系统设置中手动开启访达扩展。点击下方按钮后开启“BentoZip 访达扩展”，再返回此窗口即可。"
+            "value" : "管理默认应用、访达右键菜单与命令行工具。"
           }
         }
       }
@@ -3429,22 +3365,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "名称不能包含斜杠。"
-          }
-        }
-      }
-    },
-    "Needs Approval" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Needs Approval"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需在系统设置中开启"
           }
         }
       }
@@ -3929,22 +3849,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开方式"
-          }
-        }
-      }
-    },
-    "Open ZIP, 7z, RAR, TAR, Zstandard, and Apple Archive files in BentoZip when double-clicked in Finder." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open ZIP, 7z, RAR, TAR, Zstandard, and Apple Archive files in BentoZip when double-clicked in Finder."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在访达中双击 ZIP、7z、RAR、TAR、Zstandard 和 Apple Archive 等压缩包时默认使用 BentoZip 打开。"
           }
         }
       }
@@ -4464,22 +4368,6 @@
         }
       }
     },
-    "Reopen anytime from BentoZip › Setup Assistant… or Settings." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reopen anytime from BentoZip › Setup Assistant… or Settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "之后随时可从“BentoZip › 初始化向导…”或“设置”中重新打开。"
-          }
-        }
-      }
-    },
     "Replace" : {
       "localizations" : {
         "en" : {
@@ -4738,18 +4626,18 @@
         }
       }
     },
-    "Set BentoZip as your default archive app and connect Finder right-click actions." : {
+    "Set Default" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set BentoZip as your default archive app and connect Finder right-click actions."
+            "value" : "Set Default"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将 BentoZip 设为默认压缩软件，并配置访达右键菜单等系统集成功能。"
+            "value" : "设为默认"
           }
         }
       }
@@ -4786,18 +4674,18 @@
         }
       }
     },
-    "Set…" : {
+    "Set up Finder and default app integration." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set…"
+            "value" : "Set up Finder and default app integration."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设置…"
+            "value" : "配置默认打开方式与访达集成。"
           }
         }
       }
@@ -4814,6 +4702,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "初始化向导…"
+          }
+        }
+      }
+    },
+    "Set…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置…"
           }
         }
       }
@@ -4850,12 +4754,12 @@
         }
       }
     },
-    "Show hidden files" : {
+    "Show Hidden Files" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show hidden files"
+            "value" : "Show Hidden Files"
           }
         },
         "zh-Hans" : {
@@ -4866,12 +4770,12 @@
         }
       }
     },
-    "Show Hidden Files" : {
+    "Show hidden files" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show Hidden Files"
+            "value" : "Show hidden files"
           }
         },
         "zh-Hans" : {
@@ -4950,22 +4854,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳过"
-          }
-        }
-      }
-    },
-    "Skip for Now" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip for Now"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暂不设置"
           }
         }
       }
@@ -5050,25 +4938,23 @@
         }
       }
     },
-    "System Setup" : {
+    "System Integration" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "System Setup"
+            "value" : "System Integration"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系统设置向导"
+            "value" : "系统集成"
           }
         }
       }
     },
-    "TAR" : {
-
-    },
+    "TAR" : {},
     "TAR & Compressed Tarballs" : {
       "localizations" : {
         "en" : {
@@ -5085,18 +4971,10 @@
         }
       }
     },
-    "TAR.BZ2" : {
-
-    },
-    "TAR.GZ" : {
-
-    },
-    "TAR.XZ" : {
-
-    },
-    "TAR.ZST" : {
-
-    },
+    "TAR.BZ2" : {},
+    "TAR.GZ" : {},
+    "TAR.XZ" : {},
+    "TAR.ZST" : {},
     "Tasks" : {
       "localizations" : {
         "en" : {
@@ -5218,6 +5096,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法载入图片"
+          }
+        }
+      }
+    },
+    "Unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不可用"
           }
         }
       }
@@ -5399,6 +5293,22 @@
         }
       }
     },
+    "Use bentozip from Terminal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use bentozip from Terminal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在终端中使用 bentozip 命令"
+          }
+        }
+      }
+    },
     "Vault Locked" : {
       "localizations" : {
         "en" : {
@@ -5554,8 +5464,22 @@
         }
       }
     },
-    "ZIP" : {
-
+    "ZIP" : {},
+    "ZIP, 7z, RAR, TAR, ZST, and more" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP, 7z, RAR, TAR, ZST, and more"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认打开 ZIP、7z、RAR 等压缩包"
+          }
+        }
+      }
     },
     "Zoom In" : {
       "extractionState" : "stale",
@@ -5591,9 +5515,7 @@
         }
       }
     },
-    "ZSTD" : {
-
-    }
+    "ZSTD" : {}
   },
   "version" : "1.0"
 }

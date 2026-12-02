@@ -7,7 +7,6 @@ struct EmptyStateView: View {
 
     @State private var isTargeted = false
     @State private var hoveredActionID: String?
-    @State private var integration = SystemIntegrationService.shared
 
     var body: some View {
         HStack(spacing: 0) {
@@ -44,7 +43,6 @@ struct EmptyStateView: View {
         .animation(.easeOut(duration: 0.14), value: isTargeted)
         .onAppear {
             appState.refreshRecentArchives()
-            integration.refreshAllStatuses()
         }
         .dropDestination(for: URL.self) { items, _ in
             guard !items.isEmpty else { return false }
@@ -108,33 +106,7 @@ struct EmptyStateView: View {
                 .padding(.top, 14)
 
             Spacer()
-
-            Button {
-                SetupAssistantWindowController.shared.show()
-            } label: {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(integration.isRecommendedSetupComplete ? Color.green : Color.orange)
-                        .frame(width: 6, height: 6)
-
-                    Text(integration.isRecommendedSetupComplete ? "System Setup" : "Finish Setup…")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    Capsule()
-                        .fill(Color.primary.opacity(0.04))
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.75)
-                )
-            }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .padding(.bottom, 16)
+            Spacer().frame(height: 16)
         }
         .padding(.horizontal, 36)
     }

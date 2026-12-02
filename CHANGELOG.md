@@ -4,6 +4,14 @@ All notable changes to BentoZip are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-02
+
+### Changed
+- Redesigned the Setup Assistant with a compact native macOS layout and concise copy.
+
+### Removed
+- Removed the setup status pill from the welcome screen.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added
