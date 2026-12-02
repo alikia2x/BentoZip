@@ -1,15 +1,7 @@
 import AppKit
 import BentoZipCore
-import Security
 import SwiftUI
 import UniformTypeIdentifiers
-
-/// Launch payload passed to `WindowGroup(id: "workspace", for: WorkspaceLaunchRequest.self)`.
-enum WorkspaceLaunchRequest: Codable, Hashable {
-    case empty
-    case openArchive(URL)
-    case compressFiles([URL])
-}
 
 /// Central document-window coordinator enabling genuine macOS multi-window Document-Based App behavior
 /// while keeping the Welcome window on cold launch.
@@ -26,23 +18,65 @@ final class DocumentWindowRouter {
         var representedArchivePath: String?
     }
 
+    private let planner = WorkspaceLaunchPlanner()
     private var records: [ObjectIdentifier: WindowRecord] = [:]
-    private var openingArchivePaths: Set<String> = []
     private var openWorkspaceWindow: ((WorkspaceLaunchRequest) -> Void)?
-    private var pendingRequests: [WorkspaceLaunchRequest] = []
     private(set) var preferencesManager: PreferencesManager?
-    private var cachedIPCToken: String?
+    private(set) var hasReceivedExternalOpen: Bool = false
+    nonisolated(unsafe) private var finderActionObserver: NSObjectProtocol?
 
-    private init() {}
+    private init() {
+        finderActionObserver = DistributedNotificationCenter.default().addObserver(
+            forName: FinderActionQueueDefaults.notificationName,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.drainPendingFinderActions()
+            }
+        }
+    }
+
+    deinit {
+        if let finderActionObserver {
+            DistributedNotificationCenter.default().removeObserver(finderActionObserver)
+        }
+    }
 
     func configurePreferencesManager(_ manager: PreferencesManager) {
         preferencesManager = manager
-        _ = loadOrCreateIPCToken()
     }
 
     func configureWindowOpener(_ opener: @escaping (WorkspaceLaunchRequest) -> Void) {
         openWorkspaceWindow = opener
-        drainPendingRequestsIfReady()
+        let queued = planner.markWindowOpenerConfigured()
+        for request in queued {
+            switch request {
+            case .empty:
+                openNewEmptyWindow()
+            case .openArchive(let url):
+                openArchive(url)
+            case .compressFiles(let urls):
+                openFilesToCompress(urls)
+            }
+        }
+    }
+
+    /// Register a workspace scene's `AppState` as soon as `WindowRootView.onAppear` runs,
+    /// before AppKit's `BridgeView.viewDidMoveToWindow()` attaches the `NSWindow`.
+    /// This prevents cold-launch external opens from missing the initial Welcome window and spawning a second window.
+    func registerWorkspaceScene(
+        appState: AppState,
+        progressState: ProgressState? = nil,
+        uiState: WorkspaceUIState? = nil,
+        initialRequest: WorkspaceLaunchRequest
+    ) {
+        pruneDeadWindows()
+        planner.registerWorkspaceScene(appState: appState, initialRequest: initialRequest)
+    }
+
+    func unregisterWorkspaceScene(appState: AppState) {
+        planner.unregisterWorkspaceScene(appState: appState)
     }
 
     func register(
@@ -53,9 +87,10 @@ final class DocumentWindowRouter {
     ) {
         pruneDeadWindows()
         let key = ObjectIdentifier(window)
+        planner.syncAttachedWindowState(appState: appState)
         let archivePath = (appState.mode == .browseArchive) ? appState.sourceArchiveURL?.standardizedFileURL.path : nil
         if let archivePath {
-            openingArchivePaths.remove(archivePath)
+            planner.finishOpeningArchive(URL(fileURLWithPath: archivePath))
         }
         records[key] = WindowRecord(
             id: key,
@@ -66,23 +101,6 @@ final class DocumentWindowRouter {
             representedArchivePath: archivePath
         )
         applyDocumentIdentity(to: window, appState: appState)
-        drainPendingRequestsIfReady()
-    }
-
-    private func drainPendingRequestsIfReady() {
-        guard openWorkspaceWindow != nil, !pendingRequests.isEmpty else { return }
-        let queued = pendingRequests
-        pendingRequests.removeAll()
-        for request in queued {
-            switch request {
-            case .empty:
-                dispatchLaunchRequest(.empty)
-            case .openArchive(let url):
-                openArchive(url)
-            case .compressFiles(let urls):
-                openFilesToCompress(urls)
-            }
-        }
     }
 
     func update(
@@ -93,9 +111,10 @@ final class DocumentWindowRouter {
     ) {
         pruneDeadWindows()
         let key = ObjectIdentifier(window)
+        planner.syncAttachedWindowState(appState: appState)
         let archivePath = (appState.mode == .browseArchive) ? appState.sourceArchiveURL?.standardizedFileURL.path : nil
         if let archivePath {
-            openingArchivePaths.remove(archivePath)
+            planner.finishOpeningArchive(URL(fileURLWithPath: archivePath))
         }
         if var record = records[key] {
             record.appState = appState
@@ -117,7 +136,10 @@ final class DocumentWindowRouter {
     }
 
     func unregister(window: NSWindow) {
-        records.removeValue(forKey: ObjectIdentifier(window))
+        if let record = records.removeValue(forKey: ObjectIdentifier(window)),
+           let appState = record.appState {
+            planner.unregisterWorkspaceScene(appState: appState)
+        }
     }
 
     var activeWindowAppState: AppState? {
@@ -150,10 +172,21 @@ final class DocumentWindowRouter {
         return records.values.contains { $0.window?.isVisible == true }
     }
 
+    var firstMiniaturizedWorkspaceWindow: NSWindow? {
+        pruneDeadWindows()
+        return records.values.compactMap(\.window).first { $0.isMiniaturized }
+    }
+
+    func isEmptyStateReserved(_ appState: AppState) -> Bool {
+        planner.isEmptyStateReserved(appState)
+    }
+
     // MARK: - Document-Based Opening & Routing
 
     func openNewEmptyWindow() {
-        dispatchLaunchRequest(.empty)
+        if let request = planner.planNewEmptyWindow() {
+            dispatchLaunchRequest(request)
+        }
     }
 
     func presentOpenArchivePanel(from sourceAppState: AppState? = nil) {
@@ -224,36 +257,37 @@ final class DocumentWindowRouter {
             return
         }
 
-        if openingArchivePaths.contains(standardizedPath) {
+        let decision = planner.planOpenArchive(
+            url,
+            preferredEmptyState: sourceAppState,
+            fallbackAttachedEmptyStates: (sourceAppState == nil) ? orderedAttachedEmptyStates() : []
+        )
+
+        switch decision {
+        case nil:
+            return
+        case .alreadyOpening:
             NSApplication.shared.activate(ignoringOtherApps: true)
             return
-        }
-
-        openingArchivePaths.insert(standardizedPath)
-
-        if let sourceAppState, sourceAppState.mode == .empty {
-            Task {
-                await sourceAppState.coordinator.browseArchive(at: url, appState: sourceAppState)
-                finishOpeningArchive(url)
+        case .reuseEmpty(let targetState):
+            if let window = windowForAppState(targetState) {
+                window.makeKeyAndOrderFront(nil)
             }
-            return
-        }
-
-        if sourceAppState == nil, let emptyRecord = firstEmptyWindowRecord(), let targetState = emptyRecord.appState {
-            emptyRecord.window?.makeKeyAndOrderFront(nil)
             NSApplication.shared.activate(ignoringOtherApps: true)
             Task {
+                defer {
+                    planner.releaseEmptyStateReservation(targetState)
+                    finishOpeningArchive(url)
+                }
                 await targetState.coordinator.browseArchive(at: url, appState: targetState)
-                finishOpeningArchive(url)
             }
-            return
+        case .launchWindow(let request):
+            dispatchLaunchRequest(request)
         }
-
-        dispatchLaunchRequest(.openArchive(url))
     }
 
     func finishOpeningArchive(_ url: URL) {
-        openingArchivePaths.remove(url.standardizedFileURL.path)
+        planner.finishOpeningArchive(url)
     }
 
     /// Stage local files/folders for compression in an empty window or a new compression window.
@@ -261,36 +295,34 @@ final class DocumentWindowRouter {
         guard !urls.isEmpty else { return }
         pruneDeadWindows()
 
-        if let sourceAppState, sourceAppState.mode == .empty {
-            sourceAppState.loadFiles(from: urls)
-            return
-        }
+        let decision = planner.planOpenFilesToCompress(
+            urls,
+            preferredEmptyState: sourceAppState,
+            fallbackAttachedEmptyStates: (sourceAppState == nil) ? orderedAttachedEmptyStates() : []
+        )
 
-        if sourceAppState == nil, let emptyRecord = firstEmptyWindowRecord(), let targetState = emptyRecord.appState {
-            emptyRecord.window?.makeKeyAndOrderFront(nil)
+        switch decision {
+        case nil, .ignoreEmpty:
+            return
+        case .reuseEmpty(let targetState):
+            if let window = windowForAppState(targetState) {
+                window.makeKeyAndOrderFront(nil)
+            }
             NSApplication.shared.activate(ignoringOtherApps: true)
-            targetState.loadFiles(from: urls)
-            return
+            Task {
+                defer { planner.releaseEmptyStateReservation(targetState) }
+                await targetState.loadFilesAsync(from: urls)
+            }
+        case .launchWindow(let request):
+            dispatchLaunchRequest(request)
         }
-
-        dispatchLaunchRequest(.compressFiles(urls))
     }
 
-    /// Route external file opens (Finder double-click, Open With, Dock drop, or `bentozip://` extension URLs).
+    /// Route external file opens (Finder double-click, Open With, Dock drop).
     func openExternalURLs(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-
-        let customActionURLs = urls.filter { $0.scheme?.lowercased() == "bentozip" }
-        if !customActionURLs.isEmpty {
-            for customURL in customActionURLs {
-                handleCustomActionURL(customURL)
-            }
-            let remainingFileURLs = urls.filter { $0.isFileURL }
-            if !remainingFileURLs.isEmpty {
-                openExternalURLs(remainingFileURLs)
-            }
-            return
-        }
+        let uniqueFileURLs = Self.deduplicatedFileURLs(urls.filter { $0.isFileURL })
+        guard !uniqueFileURLs.isEmpty else { return }
+        hasReceivedExternalOpen = true
 
         let optionPressed = NSEvent.modifierFlags.contains(.option)
         let prefs = preferencesManager?.loadPreferences() ?? AppPreferences()
@@ -302,129 +334,51 @@ final class DocumentWindowRouter {
 
         Task { @MainActor in
             let allArchives = await Task.detached(priority: .userInitiated) {
-                urls.allSatisfy { FormatDetector.isArchiveFile($0) }
+                uniqueFileURLs.allSatisfy { FormatDetector.isArchiveFile($0) }
             }.value
 
             if allArchives {
                 if action == .extract {
                     await CompressionCoordinator().extractMultipleDirectly(
-                        archiveURLs: urls,
+                        archiveURLs: uniqueFileURLs,
                         preferencesManager: manager
                     ) { encryptedURL in
                         DocumentWindowRouter.shared.openArchive(encryptedURL)
                     }
                 } else {
-                    for url in urls {
+                    for url in uniqueFileURLs {
                         openArchive(url)
                     }
                 }
             } else {
-                openFilesToCompress(urls)
+                openFilesToCompress(uniqueFileURLs)
             }
         }
     }
 
-    private func handleCustomActionURL(_ url: URL) {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
-        let action = components.host?.lowercased()
-        guard action == "compress" || action == "extract" || action == "browse" else { return }
+    /// Drain Finder context-menu actions queued by `BentoZipFinderExtension` in the shared App Group container.
+    func drainPendingFinderActions() {
+        guard let queueURL = FinderActionQueue.sharedQueueURL() else { return }
+        let requests = FinderActionQueue(directoryURL: queueURL).drain()
+        guard !requests.isEmpty else { return }
 
-        var fileURLs: [URL] = []
-        for item in components.queryItems ?? [] where item.name == "path" {
-            guard let path = item.value, path.hasPrefix("/") else { continue }
-            fileURLs.append(URL(fileURLWithPath: path).standardizedFileURL)
-        }
-        guard !fileURLs.isEmpty else { return }
+        hasReceivedExternalOpen = true
 
-        if action == "browse" {
-            for fileURL in fileURLs {
-                openArchive(fileURL)
-            }
-            return
-        }
+        for request in requests {
+            let fileURLs = request.validFileURLs
+            guard !fileURLs.isEmpty else { continue }
 
-        let providedToken = (components.queryItems ?? []).first(where: { $0.name == "token" })?.value
-        let expectedToken = loadOrCreateIPCToken()
-        let isAuthorized = providedToken.flatMap { token in
-            expectedToken.map { Self.constantTimeEquals(token, $0) }
-        } ?? false
-
-        if !isAuthorized {
-            guard confirmExternalAction(action ?? "", for: fileURLs) else { return }
-        }
-
-        switch action {
-        case "compress":
-            openFilesToCompress(fileURLs)
-        case "extract":
-            BentoZipServicesProvider.shared.extractArchivesHere(fileURLs)
-        default:
-            return
-        }
-    }
-
-    private func confirmExternalAction(_ action: String, for fileURLs: [URL]) -> Bool {
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        if action == "extract" {
-            alert.messageText = String(localized: "Allow external request to extract \(fileURLs.count) item(s)?")
-        } else {
-            alert.messageText = String(localized: "Allow external request to compress \(fileURLs.count) item(s)?")
-        }
-        let previewNames = fileURLs.prefix(3).map(\.lastPathComponent).joined(separator: ", ")
-        alert.informativeText = fileURLs.count > 3 ? "\(previewNames)..." : previewNames
-        alert.addButton(withTitle: String(localized: "Allow"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    private func loadOrCreateIPCToken() -> String? {
-        if let cachedIPCToken {
-            return cachedIPCToken
-        }
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return nil
-        }
-        let dir = appSupport.appendingPathComponent("BentoZip", isDirectory: true)
-        let tokenURL = dir.appendingPathComponent(".ipc-token", isDirectory: false)
-
-        if let existing = try? String(contentsOf: tokenURL, encoding: .utf8) {
-            let trimmed = existing.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                cachedIPCToken = trimmed
-                return trimmed
+            switch request.action {
+            case .compress:
+                openFilesToCompress(fileURLs)
+            case .extract:
+                BentoZipServicesProvider.shared.extractArchivesHere(fileURLs)
+            case .browse:
+                for fileURL in fileURLs {
+                    openArchive(fileURL)
+                }
             }
         }
-
-        var bytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-            return nil
-        }
-        let token = bytes.map { String(format: "%02x", $0) }.joined()
-        try? FileManager.default.createDirectory(
-            at: dir,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        try? token.write(to: tokenURL, atomically: true, encoding: .utf8)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenURL.path)
-        cachedIPCToken = token
-        return token
-    }
-
-    private static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
-        let lhsBytes = Array(lhs.utf8)
-        let rhsBytes = Array(rhs.utf8)
-        guard lhsBytes.count == rhsBytes.count else { return false }
-        var diff: UInt8 = 0
-        for (a, b) in zip(lhsBytes, rhsBytes) {
-            diff |= (a ^ b)
-        }
-        return diff == 0
     }
 
     // MARK: - Helpers
@@ -433,8 +387,6 @@ final class DocumentWindowRouter {
         if let openWorkspaceWindow {
             NSApplication.shared.activate(ignoringOtherApps: true)
             openWorkspaceWindow(request)
-        } else {
-            pendingRequests.append(request)
         }
     }
 
@@ -451,14 +403,40 @@ final class DocumentWindowRouter {
         return nil
     }
 
-    private func firstEmptyWindowRecord() -> WindowRecord? {
-        let keyWindow = NSApplication.shared.keyWindow
-        if let keyWindow,
+    private func orderedAttachedEmptyStates() -> [AppState] {
+        var states: [AppState] = []
+        if let keyWindow = NSApplication.shared.keyWindow,
            let keyRecord = records[ObjectIdentifier(keyWindow)],
-           keyRecord.appState?.mode == .empty {
-            return keyRecord
+           let keyState = keyRecord.appState,
+           keyState.mode == .empty {
+            states.append(keyState)
         }
-        return records.values.first { $0.window != nil && $0.appState?.mode == .empty }
+        for record in records.values {
+            if record.window != nil,
+               let state = record.appState,
+               state.mode == .empty,
+               !states.contains(where: { $0 === state }) {
+                states.append(state)
+            }
+        }
+        return states
+    }
+
+    private func windowForAppState(_ appState: AppState) -> NSWindow? {
+        records.values.first { $0.appState === appState }?.window
+    }
+
+    private static func deduplicatedFileURLs(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        result.reserveCapacity(urls.count)
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            if seen.insert(path).inserted {
+                result.append(url)
+            }
+        }
+        return result
     }
 
     private func applyDocumentIdentity(to window: NSWindow, appState: AppState) {

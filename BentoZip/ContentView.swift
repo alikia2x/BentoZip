@@ -90,9 +90,6 @@ struct ContentView: View {
                 hasRootItems: !appState.rootNodes.isEmpty
             )
         }
-        .onOpenURL { url in
-            DocumentWindowRouter.shared.openExternalURLs([url])
-        }
         .onChange(of: appState.lastError) { _, newValue in
             showErrorAlert = newValue != nil
         }

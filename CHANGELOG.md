@@ -4,6 +4,17 @@ All notable changes to BentoZip are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-02
+
+### Added
+- Guided cold-launch Setup Assistant and a dedicated Integrations settings tab for configuring default archive handlers, Finder context menu extension, system services refresh, and the `bentozip` CLI wrapper.
+
+### Changed
+- Unified bundle and App Group identifiers under `com.alikia2x.*` and switched Finder Sync extension IPC to a shared App Group action queue (`group.com.alikia2x.bentozip`) with provisioning profile support in release CI.
+
+### Fixed
+- Fixed race conditions and duplicate external-event handling that could open two main windows on cold launch, file open, or Dock reopen.
+
 ## [1.0.4] - 2026-11-27
 
 ### Changed

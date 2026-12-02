@@ -16,10 +16,6 @@ struct SettingsView: View {
     @State private var exclusionPatterns: [String] = [".DS_Store", "__MACOSX"]
     @State private var maxCacheSizeMB: Int = 2048
     @State private var cacheUsageBytes: Int64 = 0
-    @State private var isCLIInstalled: Bool = false
-    @State private var isUpdatingCLI: Bool = false
-    @State private var cliErrorMessage: String?
-    @State private var cliSuccessMessage: String?
 
     // Extraction
     @State private var archiveOpenAction: ArchiveOpenAction = .browse
@@ -49,11 +45,7 @@ struct SettingsView: View {
     @State private var newVaultLabel: String = ""
     @State private var newVaultPassword: String = ""
 
-    // Formats
-    @State private var defaultFamilyStatus: [String: Bool] = [:]
-    @State private var isUpdatingDefaults: Bool = false
-    @State private var formatErrorMessage: String?
-
+    @State private var integration = SystemIntegrationService.shared
     @State private var hasLoaded: Bool = false
 
     private static let cacheLimitOptions: [Int] = [0, 512, 1024, 2048, 4096]
@@ -90,13 +82,17 @@ struct SettingsView: View {
                 .tabItem {
                     Label("Formats", systemImage: "doc.zipper")
                 }
+
+            integrationsTab
+                .tabItem {
+                    Label("Integrations", systemImage: "puzzlepiece.extension")
+                }
         }
-        .frame(width: 540, height: 520)
+        .frame(width: 560, height: 530)
         .onAppear {
             loadFromPreferences()
             refreshCacheStats()
-            refreshFormatDefaults()
-            refreshCLIStatus()
+            integration.refreshAllStatuses()
         }
         .onReceive(NotificationCenter.default.publisher(for: PreferencesManager.preferencesDidChangeNotification)) { _ in
             loadFromPreferences()
@@ -192,7 +188,7 @@ struct SettingsView: View {
 
             Section("Command-Line Tool") {
                 LabeledContent("Status") {
-                    if isCLIInstalled {
+                    if integration.isCLIInstalled {
                         Label("Installed", systemImage: "checkmark.circle.fill")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.green)
@@ -210,11 +206,11 @@ struct SettingsView: View {
                 }
 
                 HStack(spacing: 8) {
-                    if let cliErrorMessage {
+                    if let cliErrorMessage = integration.cliErrorMessage {
                         Text(cliErrorMessage)
                             .font(.system(size: 11.5))
                             .foregroundStyle(.red)
-                    } else if let cliSuccessMessage {
+                    } else if let cliSuccessMessage = integration.cliSuccessMessage {
                         Text(cliSuccessMessage)
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
@@ -222,27 +218,27 @@ struct SettingsView: View {
 
                     Spacer()
 
-                    if isUpdatingCLI {
+                    if integration.isUpdatingCLI {
                         ProgressView()
                             .controlSize(.small)
                     }
 
-                    if isCLIInstalled {
+                    if integration.isCLIInstalled {
                         Button("Uninstall") {
                             Task {
-                                await uninstallCLITool()
+                                await integration.uninstallCLITool()
                             }
                         }
                         .controlSize(.small)
-                        .disabled(isUpdatingCLI)
+                        .disabled(integration.isUpdatingCLI)
                     } else {
                         Button("Install CLI Tool…") {
                             Task {
-                                await installCLITool()
+                                await integration.installCLITool()
                             }
                         }
                         .controlSize(.small)
-                        .disabled(isUpdatingCLI)
+                        .disabled(integration.isUpdatingCLI)
                     }
                 }
             }
@@ -602,7 +598,7 @@ struct SettingsView: View {
         Form {
             Section {
                 ForEach(ArchiveFormatFamily.allFamilies) { family in
-                    let isDefault = defaultFamilyStatus[family.id] == true
+                    let isDefault = integration.defaultFamilyStatus[family.id] == true
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(family.title)
@@ -622,11 +618,11 @@ struct SettingsView: View {
                         } else {
                             Button("Set as Default") {
                                 Task {
-                                    await setDefaultApplication(for: [family])
+                                    await integration.setDefaultApplication(for: [family])
                                 }
                             }
                             .controlSize(.small)
-                            .disabled(isUpdatingDefaults)
+                            .disabled(integration.isUpdatingDefaults)
                         }
                     }
                     .padding(.vertical, 2)
@@ -634,7 +630,7 @@ struct SettingsView: View {
             } header: {
                 Text("Default Handler Registration")
             } footer: {
-                if let formatErrorMessage {
+                if let formatErrorMessage = integration.formatErrorMessage {
                     Text(formatErrorMessage)
                         .foregroundStyle(.red)
                 } else {
@@ -650,17 +646,128 @@ struct SettingsView: View {
                     Spacer()
                     Button("Set All as Default") {
                         Task {
-                            await setDefaultApplication(for: ArchiveFormatFamily.allFamilies)
+                            await integration.setDefaultApplication(for: ArchiveFormatFamily.allFamilies)
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isUpdatingDefaults || allFamiliesDefault)
+                    .disabled(integration.isUpdatingDefaults || integration.allFamiliesDefault)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .background(.bar)
             }
         }
+    }
+
+    // MARK: - Integrations Tab
+
+    private var integrationsTab: some View {
+        Form {
+            Section {
+                LabeledContent("Finder Right-Click Extension") {
+                    if !integration.isFinderExtensionAvailable {
+                        Text("Not Bundled")
+                            .foregroundStyle(.secondary)
+                    } else if integration.isFinderExtensionEnabled {
+                        Label("Enabled", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.green)
+                    } else {
+                        Label("Not Enabled", systemImage: "exclamationmark.circle")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button("Enable in System Settings…") {
+                        Task {
+                            await integration.openFinderExtensionSettings()
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            } header: {
+                Text("Finder Context Menu")
+            } footer: {
+                Text("Enable BentoZip Finder Extension in System Settings under Added Extensions / Finder to compress, extract, or browse directly from Finder's right-click menu.")
+            }
+
+            Section {
+                LabeledContent("Default Archive App") {
+                    if integration.allFamiliesDefault {
+                        Label("All Set", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.green)
+                    } else {
+                        Text("\(integration.defaultFamilyCount)/\(integration.totalFamilyCount) Configured")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    if let error = integration.servicesErrorMessage {
+                        Text(error)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.red)
+                    } else if let message = integration.servicesStatusMessage {
+                        Text(message)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    if integration.isRefreshingServices {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+
+                    Button("Refresh Services") {
+                        Task {
+                            await integration.registerBundleAndRefreshServices()
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(integration.isRefreshingServices)
+
+                    Button("Set All as Default") {
+                        Task {
+                            await integration.setDefaultApplication(for: ArchiveFormatFamily.allFamilies)
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(integration.isUpdatingDefaults || integration.allFamiliesDefault)
+                }
+            } header: {
+                Text("Services & System Registration")
+            } footer: {
+                Text("Refresh Launch Services and macOS Services menu entries after moving BentoZip or updating extensions.")
+            }
+
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Guided Setup Assistant")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Walk through default archive handler, Finder menu, and CLI setup in one place.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button("Open Setup Assistant…") {
+                        SetupAssistantWindowController.shared.show()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .formStyle(.grouped)
     }
 
     // MARK: - Helpers
@@ -670,10 +777,6 @@ struct SettingsView: View {
             return String(localized: "No folder selected")
         }
         return URL(fileURLWithPath: customExtractDirectory).lastPathComponent
-    }
-
-    private var allFamiliesDefault: Bool {
-        ArchiveFormatFamily.allFamilies.allSatisfy { defaultFamilyStatus[$0.id] == true }
     }
 
     private func cacheLimitLabel(for megabytes: Int) -> String {
@@ -708,92 +811,6 @@ struct SettingsView: View {
             await MainActor.run {
                 cacheUsageBytes = stats.totalBytes
             }
-        }
-    }
-
-    private func refreshCLIStatus() {
-        isCLIInstalled = CLIToolInstaller().isInstalled
-    }
-
-    private func installCLITool() async {
-        isUpdatingCLI = true
-        cliErrorMessage = nil
-        cliSuccessMessage = nil
-        defer {
-            isUpdatingCLI = false
-            refreshCLIStatus()
-        }
-        do {
-            try await CLIToolInstaller().install()
-            cliSuccessMessage = String(localized: "Installed to \(CLIToolInstaller.defaultInstallPath).")
-        } catch let error as CLIToolInstallerError where error == .cancelled {
-            return
-        } catch {
-            cliErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func uninstallCLITool() async {
-        isUpdatingCLI = true
-        cliErrorMessage = nil
-        cliSuccessMessage = nil
-        defer {
-            isUpdatingCLI = false
-            refreshCLIStatus()
-        }
-        do {
-            try await CLIToolInstaller().uninstall()
-            cliSuccessMessage = String(localized: "CLI tool removed.")
-        } catch let error as CLIToolInstallerError where error == .cancelled {
-            return
-        } catch {
-            cliErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func refreshFormatDefaults() {
-        let appURL = Bundle.main.bundleURL.standardizedFileURL
-        let workspace = NSWorkspace.shared
-        var updated: [String: Bool] = [:]
-        for family in ArchiveFormatFamily.allFamilies {
-            let types = family.resolvedUTTypes
-            if types.isEmpty {
-                updated[family.id] = false
-            } else {
-                updated[family.id] = types.allSatisfy { type in
-                    workspace.urlForApplication(toOpen: type)?.standardizedFileURL == appURL
-                }
-            }
-        }
-        defaultFamilyStatus = updated
-    }
-
-    private func setDefaultApplication(for families: [ArchiveFormatFamily]) async {
-        isUpdatingDefaults = true
-        formatErrorMessage = nil
-        defer {
-            isUpdatingDefaults = false
-            refreshFormatDefaults()
-        }
-
-        let appURL = Bundle.main.bundleURL
-        let workspace = NSWorkspace.shared
-        var firstError: Error?
-
-        for family in families {
-            for type in family.resolvedUTTypes {
-                do {
-                    try await workspace.setDefaultApplication(at: appURL, toOpen: type)
-                } catch {
-                    if firstError == nil {
-                        firstError = error
-                    }
-                }
-            }
-        }
-
-        if let firstError {
-            formatErrorMessage = firstError.localizedDescription
         }
     }
 
@@ -863,85 +880,4 @@ struct SettingsView: View {
             prefs.defaultViewMode = defaultViewMode.rawValue
         }
     }
-}
-
-private struct ArchiveFormatFamily: Identifiable {
-    let id: String
-    let title: String
-    let extensionsSummary: String
-    let typeIdentifiers: [String]
-    let filenameExtensions: [String]
-
-    var resolvedUTTypes: [UTType] {
-        var seen = Set<String>()
-        var result: [UTType] = []
-        for identifier in typeIdentifiers {
-            if let type = UTType(identifier), seen.insert(type.identifier).inserted {
-                result.append(type)
-            }
-        }
-        for ext in filenameExtensions {
-            if let type = UTType(filenameExtension: ext), !type.isDynamic, seen.insert(type.identifier).inserted {
-                result.append(type)
-            }
-        }
-        return result
-    }
-
-    static let allFamilies: [ArchiveFormatFamily] = [
-        ArchiveFormatFamily(
-            id: "zip",
-            title: "ZIP",
-            extensionsSummary: ".zip, .zipx",
-            typeIdentifiers: ["public.zip-archive", "com.pkware.zip-archive", "com.winzip.zipx-archive"],
-            filenameExtensions: ["zip", "zipx"]
-        ),
-        ArchiveFormatFamily(
-            id: "7z",
-            title: "7z",
-            extensionsSummary: ".7z",
-            typeIdentifiers: ["org.7-zip.7-zip-archive"],
-            filenameExtensions: ["7z"]
-        ),
-        ArchiveFormatFamily(
-            id: "rar",
-            title: "RAR",
-            extensionsSummary: ".rar",
-            typeIdentifiers: ["com.rarlab.rar-archive"],
-            filenameExtensions: ["rar"]
-        ),
-        ArchiveFormatFamily(
-            id: "tar",
-            title: String(localized: "TAR & Compressed Tarballs"),
-            extensionsSummary: ".tar, .tar.gz, .tgz, .tar.bz2, .tbz, .tar.xz, .txz, .gz, .bz2, .xz",
-            typeIdentifiers: [
-                "public.tar-archive",
-                "org.gnu.gnu-zip-tar-archive",
-                "org.gnu.gnu-zip-archive",
-                "public.bzip2-archive",
-                "public.tar-bzip2-archive",
-                "org.tukaani.xz-archive",
-                "org.tukaani.tar-xz-archive"
-            ],
-            filenameExtensions: ["tar", "tgz", "gz", "bz2", "tbz", "tbz2", "xz", "txz"]
-        ),
-        ArchiveFormatFamily(
-            id: "zstd",
-            title: "Zstandard",
-            extensionsSummary: ".zst, .tar.zst, .tzst",
-            typeIdentifiers: [
-                "com.facebook.zstandard-archive",
-                "com.facebook.zst-archive",
-                "com.facebook.tar-zst-archive"
-            ],
-            filenameExtensions: ["zst", "tzst"]
-        ),
-        ArchiveFormatFamily(
-            id: "aar",
-            title: "Apple Archive",
-            extensionsSummary: ".aar, .yaa",
-            typeIdentifiers: ["com.apple.archive", "com.bentozip.apple-archive"],
-            filenameExtensions: ["aar", "yaa"]
-        )
-    ]
 }

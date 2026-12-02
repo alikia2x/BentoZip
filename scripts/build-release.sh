@@ -67,9 +67,40 @@ if [ "${DO_NOTARIZE}" != "0" ] && [ "${DO_NOTARIZE}" != "1" ]; then
   exit 1
 fi
 
+install_provisioning_profile() {
+  local profile_path="$1"
+  if [ ! -f "${profile_path}" ]; then
+    echo "error: Provisioning profile not found at ${profile_path}" >&2
+    exit 1
+  fi
+  local plist_tmp uuid
+  plist_tmp="$(mktemp "${TMPDIR:-/tmp}/bentoZip-profile.XXXXXX.plist")"
+  security cms -D -i "${profile_path}" > "${plist_tmp}"
+  uuid="$(/usr/libexec/PlistBuddy -c "Print :UUID" "${plist_tmp}")"
+  rm -f "${plist_tmp}"
+  if [ -z "${uuid}" ]; then
+    echo "error: Failed to extract UUID from provisioning profile ${profile_path}" >&2
+    exit 1
+  fi
+  local xcode_dir="${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles"
+  local legacy_dir="${HOME}/Library/MobileDevice/Provisioning Profiles"
+  mkdir -p "${xcode_dir}" "${legacy_dir}"
+  cp -f "${profile_path}" "${xcode_dir}/${uuid}.provisionprofile"
+  cp -f "${profile_path}" "${legacy_dir}/${uuid}.provisionprofile"
+  echo "${uuid}"
+}
+
 if [ "${DO_CODESIGN}" = "1" ]; then
   : "${MACOS_DEVELOPER_ID:?MACOS_DEVELOPER_ID must be set when CODESIGN=1}"
   : "${APPLE_TEAM_ID:?APPLE_TEAM_ID must be set when CODESIGN=1}"
+  if [ -z "${BENTOZIP_APP_PROVISIONING_PROFILE:-}" ]; then
+    : "${MACOS_APP_PROVISIONING_PROFILE_PATH:?MACOS_APP_PROVISIONING_PROFILE_PATH (or BENTOZIP_APP_PROVISIONING_PROFILE) must be set when CODESIGN=1}"
+    BENTOZIP_APP_PROVISIONING_PROFILE="$(install_provisioning_profile "${MACOS_APP_PROVISIONING_PROFILE_PATH}")"
+  fi
+  if [ -z "${BENTOZIP_FINDER_EXT_PROVISIONING_PROFILE:-}" ]; then
+    : "${MACOS_FINDER_EXT_PROVISIONING_PROFILE_PATH:?MACOS_FINDER_EXT_PROVISIONING_PROFILE_PATH (or BENTOZIP_FINDER_EXT_PROVISIONING_PROFILE) must be set when CODESIGN=1}"
+    BENTOZIP_FINDER_EXT_PROVISIONING_PROFILE="$(install_provisioning_profile "${MACOS_FINDER_EXT_PROVISIONING_PROFILE_PATH}")"
+  fi
 fi
 
 if [ "${DO_NOTARIZE}" = "1" ]; then
@@ -102,6 +133,10 @@ if [ "${DO_CODESIGN}" = "1" ]; then
   XCODEBUILD_ARGS+=(
     "CODE_SIGN_IDENTITY=${MACOS_DEVELOPER_ID}"
     "DEVELOPMENT_TEAM=${APPLE_TEAM_ID}"
+    "BENTOZIP_APP_ENTITLEMENTS=BentoZip/BentoZip.appgroup.entitlements"
+    "BENTOZIP_FINDER_EXT_ENTITLEMENTS=BentoZipFinderExtension/BentoZipFinderExtension.appgroup.entitlements"
+    "BENTOZIP_APP_PROVISIONING_PROFILE=${BENTOZIP_APP_PROVISIONING_PROFILE}"
+    "BENTOZIP_FINDER_EXT_PROVISIONING_PROFILE=${BENTOZIP_FINDER_EXT_PROVISIONING_PROFILE}"
     "CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO"
     "OTHER_CODE_SIGN_FLAGS=--timestamp"
   )

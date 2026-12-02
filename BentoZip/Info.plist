@@ -744,18 +744,5 @@
 			</array>
 		</dict>
 	</array>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Editor</string>
-			<key>CFBundleURLName</key>
-			<string>com.alikia.bentozip.url</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>bentozip</string>
-			</array>
-		</dict>
-	</array>
 </dict>
 </plist>

@@ -78,6 +78,8 @@ Pushing a `v*` tag triggers `.github/workflows/release.yml`, which verifies the 
 | `MACOS_CERT_PASSWORD` | Password for the `.p12` certificate |
 | `MACOS_KEYCHAIN_PASSWORD` | Temporary CI keychain password |
 | `MACOS_DEVELOPER_ID` | Signing identity name (`Developer ID Application: ...`) |
+| `MACOS_APP_PROVISIONING_PROFILE` | Base64-encoded Developer ID Mac `.provisionprofile` for `com.alikia2x.bentozip` (App Group `group.com.alikia2x.bentozip`) |
+| `MACOS_FINDER_EXT_PROVISIONING_PROFILE` | Base64-encoded Developer ID Mac `.provisionprofile` for `com.alikia2x.bentozip.FinderExtension` (App Group `group.com.alikia2x.bentozip`) |
 | `APPLE_TEAM_ID` | Apple Developer Team ID |
 | `APPLE_ID` | Apple ID email for `notarytool` |
 | `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password for Apple notarization |

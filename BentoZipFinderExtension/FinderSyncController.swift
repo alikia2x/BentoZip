@@ -3,7 +3,16 @@ import FinderSync
 import UniformTypeIdentifiers
 
 final class FinderSyncController: FIFinderSync {
-    private static let hostBundleIdentifier = "com.alikia.bentozip"
+    private static let hostBundleIdentifier = "com.alikia2x.bentozip"
+    private static let appGroupIdentifier = "group.com.alikia2x.bentozip"
+    private static let actionNotificationName = Notification.Name("com.alikia2x.bentozip.finderActionAvailable")
+
+    private struct ActionPayload: Codable {
+        let id: UUID
+        let action: String
+        let paths: [String]
+        let createdAt: Date
+    }
 
     private static let singleArchiveExtensions: Set<String> = [
         "zip", "zipx", "7z", "rar", "tar", "tgz", "tbz", "tbz2", "txz", "tzst", "tlz4",
@@ -75,19 +84,19 @@ final class FinderSyncController: FIFinderSync {
     @objc private func compressSelected(_ sender: Any?) {
         let urls = activeTargetURLs()
         guard !urls.isEmpty else { return }
-        openInHostApp(action: "compress", urls: urls)
+        dispatchToHostApp(action: "compress", urls: urls)
     }
 
     @objc private func extractSelectedHere(_ sender: Any?) {
         let archives = activeTargetURLs().filter(Self.looksLikeArchiveURL(_:))
         guard !archives.isEmpty else { return }
-        openInHostApp(action: "extract", urls: archives)
+        dispatchToHostApp(action: "extract", urls: archives)
     }
 
     @objc private func browseSelected(_ sender: Any?) {
         let archives = activeTargetURLs().filter(Self.looksLikeArchiveURL(_:))
         guard !archives.isEmpty else { return }
-        openInHostApp(action: "browse", urls: archives)
+        dispatchToHostApp(action: "browse", urls: archives)
     }
 
     // MARK: - Helpers
@@ -114,45 +123,57 @@ final class FinderSyncController: FIFinderSync {
         return []
     }
 
-    private func openInHostApp(action: String, urls: [URL]) {
-        var components = URLComponents()
-        components.scheme = "bentozip"
-        components.host = action
-        var queryItems = urls.map { URLQueryItem(name: "path", value: $0.standardizedFileURL.path) }
-        if let token = Self.readIPCToken() {
-            queryItems.append(URLQueryItem(name: "token", value: token))
+    private func dispatchToHostApp(action: String, urls: [URL]) {
+        guard enqueueAction(action: action, urls: urls) else { return }
+
+        DistributedNotificationCenter.default().postNotificationName(
+            Self.actionNotificationName,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.hostBundleIdentifier) else {
+            return
         }
-        components.queryItems = queryItems
 
         let config = NSWorkspace.OpenConfiguration()
         config.activates = (action != "extract")
-
-        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.hostBundleIdentifier) {
-            if let actionURL = components.url {
-                NSWorkspace.shared.open([actionURL], withApplicationAt: appURL, configuration: config)
-            } else {
-                NSWorkspace.shared.open(urls, withApplicationAt: appURL, configuration: config)
-            }
-        } else if let actionURL = components.url {
-            NSWorkspace.shared.open(actionURL)
-        }
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config)
     }
 
-    private static func readIPCToken() -> String? {
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return nil
+    private func enqueueAction(action: String, urls: [URL]) -> Bool {
+        guard let groupContainer = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: Self.appGroupIdentifier
+        ) else {
+            return false
         }
-        let tokenURL = appSupport
-            .appendingPathComponent("BentoZip", isDirectory: true)
-            .appendingPathComponent(".ipc-token", isDirectory: false)
-        guard let raw = try? String(contentsOf: tokenURL, encoding: .utf8) else {
-            return nil
+
+        let queueDir = groupContainer.appendingPathComponent(
+            "Library/Application Support/BentoZip/PendingFinderActions",
+            isDirectory: true
+        )
+        do {
+            try FileManager.default.createDirectory(at: queueDir, withIntermediateDirectories: true)
+            let now = Date()
+            let id = UUID()
+            let payload = ActionPayload(
+                id: id,
+                action: action,
+                paths: urls.map { $0.standardizedFileURL.path },
+                createdAt: now
+            )
+            let millis = Int64((now.timeIntervalSince1970 * 1000.0).rounded())
+            let fileURL = queueDir.appendingPathComponent(
+                "\(String(format: "%016lld", millis))-\(id.uuidString).json",
+                isDirectory: false
+            )
+            let data = try JSONEncoder().encode(payload)
+            try data.write(to: fileURL, options: [.atomic])
+            return true
+        } catch {
+            return false
         }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 
     private static func looksLikeArchiveURL(_ url: URL) -> Bool {

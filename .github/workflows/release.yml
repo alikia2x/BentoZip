@@ -124,10 +124,12 @@ jobs:
           CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          APP_PROVISIONING_PROFILE: ${{ secrets.MACOS_APP_PROVISIONING_PROFILE }}
+          FINDER_EXT_PROVISIONING_PROFILE: ${{ secrets.MACOS_FINDER_EXT_PROVISIONING_PROFILE }}
         run: |
           set -euo pipefail
           missing=""
-          for name in CERT_P12 CERT_PASSWORD KEYCHAIN_PASSWORD; do
+          for name in CERT_P12 CERT_PASSWORD KEYCHAIN_PASSWORD APP_PROVISIONING_PROFILE FINDER_EXT_PROVISIONING_PROFILE; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           for name in MACOS_DEVELOPER_ID APPLE_TEAM_ID APPLE_ID APPLE_APP_SPECIFIC_PASSWORD; do
@@ -135,18 +137,20 @@ jobs:
           done
           if [ -z "$missing" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo "Apple Developer ID signing and notarization secrets configured."
+            echo "Apple Developer ID signing, provisioning profiles, and notarization secrets configured."
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Apple signing secrets missing ($missing). Building unsigned release artifacts."
           fi
 
-      - name: Import Developer ID certificate
+      - name: Import Developer ID certificate and provisioning profiles
         if: steps.signing.outputs.enabled == 'true'
         env:
           CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          APP_PROVISIONING_PROFILE: ${{ secrets.MACOS_APP_PROVISIONING_PROFILE }}
+          FINDER_EXT_PROVISIONING_PROFILE: ${{ secrets.MACOS_FINDER_EXT_PROVISIONING_PROFILE }}
         run: |
           set -euo pipefail
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
@@ -168,6 +172,13 @@ jobs:
           security default-keychain -s "$KEYCHAIN"
           rm -f "$RUNNER_TEMP/certificate.p12"
           security find-identity -v -p codesigning "$KEYCHAIN"
+
+          APP_PROFILE_PATH="$RUNNER_TEMP/bentozip-app.provisionprofile"
+          FINDER_EXT_PROFILE_PATH="$RUNNER_TEMP/bentozip-finder-ext.provisionprofile"
+          echo "$APP_PROVISIONING_PROFILE" | base64 --decode > "$APP_PROFILE_PATH"
+          echo "$FINDER_EXT_PROVISIONING_PROFILE" | base64 --decode > "$FINDER_EXT_PROFILE_PATH"
+          echo "MACOS_APP_PROVISIONING_PROFILE_PATH=$APP_PROFILE_PATH" >> "$GITHUB_ENV"
+          echo "MACOS_FINDER_EXT_PROVISIONING_PROFILE_PATH=$FINDER_EXT_PROFILE_PATH" >> "$GITHUB_ENV"
 
       - name: Build Universal release artifacts
         run: ./scripts/build-release.sh --universal
@@ -198,9 +209,11 @@ jobs:
           fi
           xcrun stapler validate "$DMG"
 
-      - name: Remove signing keychain
+      - name: Remove signing keychain and provisioning profiles
         if: always() && steps.signing.outputs.enabled == 'true'
-        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/bentozip-app.provisionprofile" "$RUNNER_TEMP/bentozip-finder-ext.provisionprofile"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7

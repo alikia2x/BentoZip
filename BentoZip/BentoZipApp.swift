@@ -33,8 +33,13 @@ struct BentoZipApp: App {
         .defaultSize(width: 960, height: 580)
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified)
+        .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(after: .appSettings) {
+                Button("Setup Assistant…") {
+                    SetupAssistantWindowController.shared.show()
+                }
+
                 Button("Check for Updates…") {
                     UpdateCheckWindowController.shared.showAndCheck(using: updateChecker)
                 }
@@ -136,24 +141,34 @@ private struct WindowRootView: View {
             .focusedSceneValue(\.activeWorkspaceUIState, uiState)
             .frame(minWidth: 700, minHeight: 440)
             .onAppear {
-                DocumentWindowRouter.shared.configureWindowOpener { request in
-                    openWindow(id: "workspace", value: request)
-                }
-                TransferWindowController.shared.startObserving()
-
                 if appState.preferencesManager == nil {
                     appState.preferencesManager = preferencesManager
                 }
+                DocumentWindowRouter.shared.registerWorkspaceScene(
+                    appState: appState,
+                    progressState: progressState,
+                    uiState: uiState,
+                    initialRequest: initialRequest
+                )
+                DocumentWindowRouter.shared.configureWindowOpener { request in
+                    openWindow(id: "workspace", value: request)
+                }
+                DocumentWindowRouter.shared.drainPendingFinderActions()
+                TransferWindowController.shared.startObserving()
+
                 guard !hasAppliedInitialRequest else { return }
                 hasAppliedInitialRequest = true
 
                 switch initialRequest {
                 case .empty:
-                    break
+                    SetupAssistantWindowController.shared.presentOnColdLaunchIfNeeded(
+                        appState: appState,
+                        initialRequest: initialRequest
+                    )
                 case .openArchive(let url):
                     Task {
+                        defer { DocumentWindowRouter.shared.finishOpeningArchive(url) }
                         await appState.coordinator.browseArchive(at: url, appState: appState)
-                        DocumentWindowRouter.shared.finishOpeningArchive(url)
                     }
                 case .compressFiles(let urls):
                     appState.loadFiles(from: urls)
@@ -162,6 +177,7 @@ private struct WindowRootView: View {
             .onDisappear {
                 appState.activeConflictPrompt?.cancel()
                 appState.activeConflictPrompt = nil
+                DocumentWindowRouter.shared.unregisterWorkspaceScene(appState: appState)
                 if case .openArchive(let url) = initialRequest {
                     DocumentWindowRouter.shared.finishOpeningArchive(url)
                 }
@@ -382,6 +398,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             TransferWindowController.shared.startObserving()
             NSApp.servicesProvider = BentoZipServicesProvider.shared
             NSUpdateDynamicServices()
+            DocumentWindowRouter.shared.drainPendingFinderActions()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            DocumentWindowRouter.shared.drainPendingFinderActions()
         }
     }
 
@@ -393,11 +416,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         MainActor.assumeIsolated {
-            if !flag && !DocumentWindowRouter.shared.hasVisibleWorkspaceWindows {
-                DocumentWindowRouter.shared.openNewEmptyWindow()
+            if !DocumentWindowRouter.shared.hasVisibleWorkspaceWindows {
+                if let miniaturized = DocumentWindowRouter.shared.firstMiniaturizedWorkspaceWindow {
+                    miniaturized.deminiaturize(nil)
+                    miniaturized.makeKeyAndOrderFront(nil)
+                } else {
+                    DocumentWindowRouter.shared.openNewEmptyWindow()
+                }
             }
         }
-        return true
+        return false
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
