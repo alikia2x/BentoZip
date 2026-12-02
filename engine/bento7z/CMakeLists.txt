@@ -138,6 +138,10 @@ add_executable(bento7z
     src/format_utils.cpp
     src/path_safety.cpp
     src/compound_tar.cpp
+    src/command_helpers.cpp
+    src/commands_read.cpp
+    src/commands_compress.cpp
+    src/commands_mutate.cpp
     src/commands.cpp
     src/binary_protocol.cpp
     src/binary_server.cpp

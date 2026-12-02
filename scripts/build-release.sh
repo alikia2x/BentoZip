@@ -247,6 +247,18 @@ if [ "${DO_CODESIGN}" = "1" ]; then
   echo "==> Step 4: Hardening runtime & signing inside-out"
   if [ -d "${APP_OUT}/Contents/Frameworks" ]; then
     while IFS= read -r -d '' fw_item; do
+      if [ -d "${fw_item}/Versions" ]; then
+        while IFS= read -r -d '' xpc_item; do
+          sign_with_clean_entitlements "${xpc_item}"
+        done < <(find "${fw_item}/Versions" -maxdepth 3 -type d -name "*.xpc" ! -path "*/Current/*" -print0 | sort -z)
+        while IFS= read -r -d '' nested_app; do
+          sign_with_clean_entitlements "${nested_app}"
+        done < <(find "${fw_item}/Versions" -maxdepth 2 -type d -name "*.app" ! -path "*/Current/*" -print0 | sort -z)
+        fw_bin_name="$(basename "${fw_item}" .framework)"
+        while IFS= read -r -d '' helper_bin; do
+          codesign --force --options runtime --timestamp --sign "${MACOS_DEVELOPER_ID}" "${helper_bin}"
+        done < <(find "${fw_item}/Versions" -maxdepth 2 -type f -perm -111 ! -path "*/Current/*" ! -name "${fw_bin_name}" -print0 | sort -z)
+      fi
       codesign --force --options runtime --timestamp --sign "${MACOS_DEVELOPER_ID}" "${fw_item}"
     done < <(find "${APP_OUT}/Contents/Frameworks" -maxdepth 1 \( -name "*.dylib" -o -name "*.framework" \) -print0 | sort -z)
   fi

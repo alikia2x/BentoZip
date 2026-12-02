@@ -1,13 +1,8 @@
-import AppKit
 import BentoZipCore
-import SwiftData
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct SettingsView: View {
     let preferencesManager: PreferencesManager
-
-    @AppStorage("BentoZipPreviewLimitMB") private var previewLimitMB = 100
 
     // General
     @State private var defaultFormat: ArchiveFormat = .zip
@@ -31,59 +26,72 @@ struct SettingsView: View {
 
     // Presets
     @State private var presets: [ArchivePreset] = []
-    @State private var newPresetName: String = ""
-    @State private var newPresetFormat: ArchiveFormat = .zip
-    @State private var newPresetLevel: CompressionLevel = .normal
 
     // Passwords Vault
     @State private var autoTryVaultPasswords: Bool = true
     @State private var isVaultUnlocked: Bool = false
-    @State private var isAuthenticatingVault: Bool = false
-    @State private var vaultAuthFailed: Bool = false
     @State private var vaultEntries: [PasswordVaultEntry] = []
-    @State private var revealedVaultEntryIDs: Set<UUID> = []
-    @State private var newVaultLabel: String = ""
-    @State private var newVaultPassword: String = ""
 
     @State private var integration = SystemIntegrationService.shared
     @State private var hasLoaded: Bool = false
 
-    private static let cacheLimitOptions: [Int] = [0, 512, 1024, 2048, 4096]
-
-    private static let byteFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        return formatter
-    }()
-
     var body: some View {
         TabView {
-            generalTab
-                .tabItem {
-                    Label("General", systemImage: "gearshape")
-                }
+            GeneralSettingsTab(
+                defaultFormat: $defaultFormat,
+                defaultLevel: $defaultLevel,
+                defaultViewMode: $defaultViewMode,
+                showHiddenFiles: $showHiddenFiles,
+                maxCacheSizeMB: $maxCacheSizeMB,
+                exclusionPatterns: $exclusionPatterns,
+                cacheUsageBytes: cacheUsageBytes,
+                integration: integration,
+                onRefreshCacheStats: refreshCacheStats,
+                onExclusionsChanged: persistChanges
+            )
+            .tabItem {
+                Label("General", systemImage: "gearshape")
+            }
 
-            extractionTab
-                .tabItem {
-                    Label("Extraction", systemImage: "arrow.down.doc")
-                }
+            ExtractionSettingsTab(
+                archiveOpenAction: $archiveOpenAction,
+                extractDestinationMode: $extractDestinationMode,
+                customExtractDirectory: $customExtractDirectory,
+                extractConflictPolicy: $extractConflictPolicy,
+                revealInFinderAfterExtract: $revealInFinderAfterExtract,
+                unwrapSingleTopDirectory: $unwrapSingleTopDirectory,
+                moveArchiveToTrashAfterExtract: $moveArchiveToTrashAfterExtract,
+                closeWindowAfterExtract: $closeWindowAfterExtract,
+                stripQuarantineOnExtract: $stripQuarantineOnExtract
+            )
+            .tabItem {
+                Label("Extraction", systemImage: "arrow.down.doc")
+            }
 
-            presetsTab
-                .tabItem {
-                    Label("Presets", systemImage: "slider.horizontal.3")
-                }
+            PresetsSettingsTab(
+                preferencesManager: preferencesManager,
+                presets: $presets,
+                exclusionPatterns: exclusionPatterns
+            )
+            .tabItem {
+                Label("Presets", systemImage: "slider.horizontal.3")
+            }
 
-            passwordsTab
-                .tabItem {
-                    Label("Passwords", systemImage: "key.fill")
-                }
+            PasswordsSettingsTab(
+                autoTryVaultPasswords: $autoTryVaultPasswords,
+                isVaultUnlocked: $isVaultUnlocked,
+                vaultEntries: $vaultEntries
+            )
+            .tabItem {
+                Label("Passwords", systemImage: "key.fill")
+            }
 
-            formatsTab
+            FormatsSettingsTab(integration: integration)
                 .tabItem {
                     Label("Formats", systemImage: "doc.zipper")
                 }
 
-            integrationsTab
+            IntegrationSettingsTab(integration: integration)
                 .tabItem {
                     Label("Integrations", systemImage: "puzzlepiece.extension")
                 }
@@ -117,693 +125,7 @@ struct SettingsView: View {
         .onChange(of: autoTryVaultPasswords) { _, _ in persistChanges() }
     }
 
-    // MARK: - General Tab
-
-    private var generalTab: some View {
-        Form {
-            Section("Defaults") {
-                Picker("Default Format", selection: $defaultFormat) {
-                    ForEach(ArchiveFormat.allCases) { format in
-                        Text(format.rawValue).tag(format)
-                    }
-                }
-
-                Picker("Compression Level", selection: $defaultLevel) {
-                    ForEach(CompressionLevel.allCases) { level in
-                        Text(level.localizedName).tag(level)
-                    }
-                }
-
-                Picker("Default View", selection: $defaultViewMode) {
-                    Text("List").tag(BrowserViewMode.list)
-                    Text("Icons").tag(BrowserViewMode.grid)
-                }
-
-                Toggle("Show hidden files", isOn: $showHiddenFiles)
-            }
-
-            Section("Preview") {
-                Picker("Maximum Preview Size", selection: $previewLimitMB) {
-                    Text("10 MB").tag(10)
-                    Text("50 MB").tag(50)
-                    Text("100 MB").tag(100)
-                    Text("500 MB").tag(500)
-                    Text("1 GB").tag(1024)
-                    Text("Unlimited").tag(0)
-                }
-            }
-
-            Section("Cache") {
-                Picker("Disk Cache Limit", selection: $maxCacheSizeMB) {
-                    ForEach(Self.cacheLimitOptions, id: \.self) { mb in
-                        Text(cacheLimitLabel(for: mb)).tag(mb)
-                    }
-                }
-
-                LabeledContent("Current Usage") {
-                    HStack(spacing: 10) {
-                        Text(Self.byteFormatter.string(fromByteCount: cacheUsageBytes))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-
-                        Button("Clear Cache") {
-                            ArchiveCacheManager.shared.clearCache()
-                            refreshCacheStats()
-                        }
-                        .controlSize(.small)
-                        .disabled(cacheUsageBytes == 0)
-                    }
-                }
-            }
-
-            Section("Default Exclusions") {
-                ExclusionPatternsEditor(
-                    patterns: $exclusionPatterns,
-                    showResetButton: true
-                ) {
-                    persistChanges()
-                }
-                .padding(.vertical, 2)
-            }
-
-            Section("Command-Line Tool") {
-                LabeledContent("Status") {
-                    if integration.isCLIInstalled {
-                        Label("Installed", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.green)
-                    } else {
-                        Text("Not Installed")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                LabeledContent("Path") {
-                    Text(CLIToolInstaller.defaultInstallPath)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-
-                HStack(spacing: 8) {
-                    if let cliErrorMessage = integration.cliErrorMessage {
-                        Text(cliErrorMessage)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.red)
-                    } else if let cliSuccessMessage = integration.cliSuccessMessage {
-                        Text(cliSuccessMessage)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    if integration.isUpdatingCLI {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-
-                    if integration.isCLIInstalled {
-                        Button("Uninstall") {
-                            Task {
-                                await integration.uninstallCLITool()
-                            }
-                        }
-                        .controlSize(.small)
-                        .disabled(integration.isUpdatingCLI)
-                    } else {
-                        Button("Install CLI Tool…") {
-                            Task {
-                                await integration.installCLITool()
-                            }
-                        }
-                        .controlSize(.small)
-                        .disabled(integration.isUpdatingCLI)
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    // MARK: - Extraction Tab
-
-    private var extractionTab: some View {
-        Form {
-            Section {
-                Picker("Double-click Archive", selection: $archiveOpenAction) {
-                    Text("Browse Contents").tag(ArchiveOpenAction.browse)
-                    Text("Extract Immediately").tag(ArchiveOpenAction.extract)
-                }
-            } header: {
-                Text("Opening Archives")
-            } footer: {
-                Text("Hold Option (⌥) while opening an archive to temporarily use the opposite action.")
-            }
-
-            Section("Destination & Conflicts") {
-                Picker("Extract Destination", selection: $extractDestinationMode) {
-                    Text("Same Folder as Archive").tag(ExtractDestinationMode.sameFolder)
-                    Text("Ask Every Time").tag(ExtractDestinationMode.askEveryTime)
-                    Text("Custom Folder").tag(ExtractDestinationMode.customFolder)
-                }
-
-                if extractDestinationMode == .customFolder {
-                    LabeledContent("Folder") {
-                        HStack(spacing: 8) {
-                            Text(customFolderDisplayName)
-                                .font(.system(size: 12))
-                                .foregroundStyle(customExtractDirectory.isEmpty ? .tertiary : .secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-
-                            Button("Choose…") {
-                                chooseCustomExtractDirectory()
-                            }
-                            .controlSize(.small)
-                        }
-                    }
-                }
-
-                Picker("File Conflicts", selection: $extractConflictPolicy) {
-                    Text("Ask Each Time").tag(ExtractConflictPolicy.ask)
-                    Text("Overwrite").tag(ExtractConflictPolicy.overwrite)
-                    Text("Skip").tag(ExtractConflictPolicy.skip)
-                    Text("Keep Both").tag(ExtractConflictPolicy.rename)
-                }
-            }
-
-            Section("After Extraction") {
-                Toggle("Reveal in Finder when finished", isOn: $revealInFinderAfterExtract)
-                Toggle("Unwrap single top-level folder", isOn: $unwrapSingleTopDirectory)
-                Toggle("Move archive to Trash after extracting", isOn: $moveArchiveToTrashAfterExtract)
-                Toggle("Close window after extracting", isOn: $closeWindowAfterExtract)
-                Toggle("Remove quarantine flag from extracted files", isOn: $stripQuarantineOnExtract)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    // MARK: - Presets Tab
-
-    private var presetsTab: some View {
-        Form {
-            Section("Saved Presets") {
-                if presets.isEmpty {
-                    Text("No saved presets.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(presets) { preset in
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(preset.name)
-                                    .font(.system(size: 13, weight: .medium))
-
-                                Text("\(preset.format.rawValue) - \(preset.compressionLevel.localizedName)")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Button(role: .destructive) {
-                                preferencesManager.deletePreset(id: preset.id)
-                                presets = preferencesManager.loadPresets()
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Delete Preset")
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-            }
-
-            Section("New Preset") {
-                LabeledContent("Name") {
-                    TextField("", text: $newPresetName, prompt: Text("e.g. Fast ZIP"))
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                }
-
-                Picker("Format", selection: $newPresetFormat) {
-                    ForEach(ArchiveFormat.allCases) { format in
-                        Text(format.rawValue).tag(format)
-                    }
-                }
-
-                Picker("Compression Level", selection: $newPresetLevel) {
-                    ForEach(CompressionLevel.allCases) { level in
-                        Text(level.localizedName).tag(level)
-                    }
-                }
-
-                HStack {
-                    Spacer()
-                    Button("Add Preset") {
-                        let trimmed = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        let preset = ArchivePreset(
-                            name: trimmed,
-                            format: newPresetFormat,
-                            compressionLevel: newPresetLevel,
-                            exclusionPatterns: exclusionPatterns
-                        )
-                        preferencesManager.addPreset(preset)
-                        presets = preferencesManager.loadPresets()
-                        newPresetName = ""
-                    }
-                    .controlSize(.small)
-                    .disabled(newPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                Divider()
-                HStack {
-                    Spacer()
-                    Button("Restore Defaults") {
-                        preferencesManager.savePresets(ArchivePreset.builtInDefaults)
-                        presets = preferencesManager.loadPresets()
-                    }
-                    .controlSize(.regular)
-                    .disabled(presets == ArchivePreset.builtInDefaults)
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(.bar)
-            }
-        }
-    }
-
-    // MARK: - Passwords Tab
-
-    private var passwordsTab: some View {
-        Form {
-            Section {
-                Toggle("Auto-try saved passwords", isOn: $autoTryVaultPasswords)
-            } header: {
-                Text("Auto-Unlock")
-            } footer: {
-                Text("Automatically try passwords saved in your Keychain Vault when opening encrypted archives.")
-            }
-
-            Section("Keychain Password Vault") {
-                if !isVaultUnlocked {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "lock.shield")
-                                .font(.system(size: 22))
-                                .foregroundStyle(.secondary)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Vault Locked")
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text("Authenticate with Touch ID or your macOS password to view and manage saved passwords.")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        if vaultAuthFailed {
-                            Text("Authentication was cancelled or failed.")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.red)
-                        }
-
-                        HStack {
-                            Spacer()
-                            if isAuthenticatingVault {
-                                ProgressView()
-                                    .controlSize(.small)
-                            }
-                            Button("Unlock Vault") {
-                                unlockVault()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isAuthenticatingVault)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                } else {
-                    if vaultEntries.isEmpty {
-                        Text("No saved passwords.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(vaultEntries) { entry in
-                            let isRevealed = revealedVaultEntryIDs.contains(entry.id)
-                            HStack(spacing: 8) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.label)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .lineLimit(1)
-
-                                    Text(isRevealed ? entry.password : "••••••••••••")
-                                        .font(.system(size: 11.5, design: .monospaced))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-
-                                Spacer()
-
-                                Button {
-                                    if isRevealed {
-                                        revealedVaultEntryIDs.remove(entry.id)
-                                    } else {
-                                        revealedVaultEntryIDs.insert(entry.id)
-                                    }
-                                } label: {
-                                    Image(systemName: isRevealed ? "eye.slash" : "eye")
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .help(isRevealed ? "Hide Password" : "Show Password")
-
-                                Button {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(entry.password, forType: .string)
-                                } label: {
-                                    Image(systemName: "doc.on.doc")
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .help("Copy")
-
-                                Button(role: .destructive) {
-                                    PasswordVaultService.shared.deleteEntry(id: entry.id)
-                                    vaultEntries = PasswordVaultService.shared.loadEntries()
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .help("Delete")
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 6) {
-                            TextField("", text: $newVaultLabel, prompt: Text("Label (e.g. Work Archive)"))
-                                .labelsHidden()
-                                .textFieldStyle(.roundedBorder)
-
-                            TextField("", text: $newVaultPassword, prompt: Text("Password"))
-                                .labelsHidden()
-                                .textFieldStyle(.roundedBorder)
-
-                            Button {
-                                let generated = PasswordGenerator.generate()
-                                newVaultPassword = generated
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(generated, forType: .string)
-                            } label: {
-                                Image(systemName: "wand.and.stars")
-                                    .font(.system(size: 12))
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .help("Generate Strong Password")
-
-                            Button("Add") {
-                                guard !newVaultPassword.isEmpty else { return }
-                                PasswordVaultService.shared.addEntry(
-                                    label: newVaultLabel,
-                                    password: newVaultPassword
-                                )
-                                vaultEntries = PasswordVaultService.shared.loadEntries()
-                                newVaultLabel = ""
-                                newVaultPassword = ""
-                            }
-                            .controlSize(.small)
-                            .disabled(newVaultPassword.isEmpty)
-                        }
-                    }
-                    .padding(.top, 4)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if isVaultUnlocked {
-                VStack(spacing: 0) {
-                    Divider()
-                    HStack {
-                        Spacer()
-                        Button("Lock Vault") {
-                            isVaultUnlocked = false
-                            vaultEntries = []
-                            revealedVaultEntryIDs.removeAll()
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .background(.bar)
-                }
-            }
-        }
-    }
-
-    private func unlockVault() {
-        isAuthenticatingVault = true
-        vaultAuthFailed = false
-        Task {
-            let authenticated = await PasswordVaultService.shared.authenticateWithBiometrics(
-                reason: String(localized: "Unlock saved archive passwords")
-            )
-            isAuthenticatingVault = false
-            if authenticated {
-                isVaultUnlocked = true
-                vaultEntries = PasswordVaultService.shared.loadEntries()
-            } else {
-                vaultAuthFailed = true
-            }
-        }
-    }
-
-    // MARK: - Formats Tab
-
-    private var formatsTab: some View {
-        Form {
-            Section {
-                ForEach(ArchiveFormatFamily.allFamilies) { family in
-                    let isDefault = integration.defaultFamilyStatus[family.id] == true
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(family.title)
-                                .font(.system(size: 13, weight: .medium))
-
-                            Text(family.extensionsSummary)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        if isDefault {
-                            Label("Default", systemImage: "checkmark.circle.fill")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.green)
-                        } else {
-                            Button("Set as Default") {
-                                Task {
-                                    await integration.setDefaultApplication(for: [family])
-                                }
-                            }
-                            .controlSize(.small)
-                            .disabled(integration.isUpdatingDefaults)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-            } header: {
-                Text("Default Handler Registration")
-            } footer: {
-                if let formatErrorMessage = integration.formatErrorMessage {
-                    Text(formatErrorMessage)
-                        .foregroundStyle(.red)
-                } else {
-                    Text("Set BentoZip as the default application when opening archive files in Finder.")
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                Divider()
-                HStack {
-                    Spacer()
-                    Button("Set All as Default") {
-                        Task {
-                            await integration.setDefaultApplication(for: ArchiveFormatFamily.allFamilies)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(integration.isUpdatingDefaults || integration.allFamiliesDefault)
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(.bar)
-            }
-        }
-    }
-
-    // MARK: - Integrations Tab
-
-    private var integrationsTab: some View {
-        Form {
-            Section {
-                LabeledContent("Finder Right-Click Extension") {
-                    if !integration.isFinderExtensionAvailable {
-                        Text("Not Bundled")
-                            .foregroundStyle(.secondary)
-                    } else if integration.isFinderExtensionEnabled {
-                        Label("Enabled", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.green)
-                    } else {
-                        Label("Not Enabled", systemImage: "exclamationmark.circle")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.orange)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    Spacer()
-                    Button("Enable in System Settings…") {
-                        Task {
-                            await integration.openFinderExtensionSettings()
-                        }
-                    }
-                    .controlSize(.small)
-                }
-            } header: {
-                Text("Finder Context Menu")
-            } footer: {
-                Text("Enable BentoZip Finder Extension in System Settings under Added Extensions / Finder to compress, extract, or browse directly from Finder's right-click menu.")
-            }
-
-            Section {
-                LabeledContent("Default Archive App") {
-                    if integration.allFamiliesDefault {
-                        Label("All Set", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.green)
-                    } else {
-                        Text("\(integration.defaultFamilyCount)/\(integration.totalFamilyCount) Configured")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    if let error = integration.servicesErrorMessage {
-                        Text(error)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.red)
-                    } else if let message = integration.servicesStatusMessage {
-                        Text(message)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    if integration.isRefreshingServices {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-
-                    Button("Refresh Services") {
-                        Task {
-                            await integration.registerBundleAndRefreshServices()
-                        }
-                    }
-                    .controlSize(.small)
-                    .disabled(integration.isRefreshingServices)
-
-                    Button("Set All as Default") {
-                        Task {
-                            await integration.setDefaultApplication(for: ArchiveFormatFamily.allFamilies)
-                        }
-                    }
-                    .controlSize(.small)
-                    .disabled(integration.isUpdatingDefaults || integration.allFamiliesDefault)
-                }
-            } header: {
-                Text("Services & System Registration")
-            } footer: {
-                Text("Refresh Launch Services and macOS Services menu entries after moving BentoZip or updating extensions.")
-            }
-
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Guided Setup Assistant")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("Walk through default archive handler, Finder menu, and CLI setup in one place.")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button("Open Setup Assistant…") {
-                        SetupAssistantWindowController.shared.show()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-                .padding(.vertical, 2)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
     // MARK: - Helpers
-
-    private var customFolderDisplayName: String {
-        if customExtractDirectory.isEmpty {
-            return String(localized: "No folder selected")
-        }
-        return URL(fileURLWithPath: customExtractDirectory).lastPathComponent
-    }
-
-    private func cacheLimitLabel(for megabytes: Int) -> String {
-        switch megabytes {
-        case 0: return String(localized: "Off")
-        case 512: return "512 MB"
-        case 1024: return "1 GB"
-        case 2048: return "2 GB"
-        case 4096: return "4 GB"
-        default: return "\(megabytes) MB"
-        }
-    }
-
-    private func chooseCustomExtractDirectory() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = String(localized: "Choose")
-        if !customExtractDirectory.isEmpty {
-            panel.directoryURL = URL(fileURLWithPath: customExtractDirectory, isDirectory: true)
-        }
-        if panel.runModal() == .OK, let url = panel.url {
-            customExtractDirectory = url.path
-        }
-    }
 
     private func refreshCacheStats() {
         Task.detached(priority: .utility) {
@@ -820,7 +142,7 @@ struct SettingsView: View {
         defaultLevel = CompressionLevel(rawValue: prefs.defaultCompressionLevel) ?? .normal
         showHiddenFiles = prefs.showHiddenFiles
         exclusionPatterns = prefs.exclusionPatterns
-        maxCacheSizeMB = Self.cacheLimitOptions.contains(prefs.maxCacheSizeMB) ? prefs.maxCacheSizeMB : 2048
+        maxCacheSizeMB = SettingsFormatters.cacheLimitOptions.contains(prefs.maxCacheSizeMB) ? prefs.maxCacheSizeMB : 2048
 
         archiveOpenAction = ArchiveOpenAction(rawValue: prefs.archiveOpenAction) ?? .browse
         extractDestinationMode = ExtractDestinationMode(rawValue: prefs.extractDestinationMode) ?? .sameFolder

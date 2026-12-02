@@ -215,6 +215,64 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/bentozip-app.provisionprofile" "$RUNNER_TEMP/bentozip-finder-ext.provisionprofile"
 
+      - name: Generate Sparkle appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ needs.verify.outputs.release_version }}
+          MARKETING_VERSION: ${{ needs.verify.outputs.marketing_version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::warning::SPARKLE_PRIVATE_KEY secret is not configured. Skipping appcast.xml generation."
+            exit 0
+          fi
+
+          SPARKLE_VERSION="2.10.1"
+          SPARKLE_DIR="$RUNNER_TEMP/sparkle-tools"
+          mkdir -p "$SPARKLE_DIR"
+          curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz" \
+            -o "$SPARKLE_DIR/Sparkle.tar.xz"
+          tar -xf "$SPARKLE_DIR/Sparkle.tar.xz" -C "$SPARKLE_DIR" bin/generate_appcast
+
+          STAGE_DIR="$RUNNER_TEMP/appcast-stage"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+
+          ZIP_NAME="BentoZip-${VERSION}-macos-universal.zip"
+          if [ ! -f "dist/${ZIP_NAME}" ]; then
+            echo "::error::Expected release zip dist/${ZIP_NAME} for Sparkle appcast generation"
+            exit 1
+          fi
+          cp "dist/${ZIP_NAME}" "$STAGE_DIR/${ZIP_NAME}"
+
+          NOTES_FILE="$STAGE_DIR/BentoZip-${VERSION}-macos-universal.md"
+          extract_notes() {
+            awk -v version="$1" '
+              $0 ~ "^## \\[" version "\\]" { capture = 1; next }
+              capture && /^## \[/ { exit }
+              capture { print }
+            ' CHANGELOG.md
+          }
+          extract_notes "$VERSION" > "$NOTES_FILE"
+          if [ ! -s "$NOTES_FILE" ] && [ "$VERSION" != "$MARKETING_VERSION" ]; then
+            extract_notes "$MARKETING_VERSION" > "$NOTES_FILE"
+          fi
+          if [ ! -s "$NOTES_FILE" ]; then
+            echo "BentoZip v${VERSION}" > "$NOTES_FILE"
+          fi
+
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" | "$SPARKLE_DIR/bin/generate_appcast" \
+            --ed-key-file - \
+            --embed-release-notes \
+            --download-url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/" \
+            --full-release-notes-url "https://github.com/${GITHUB_REPOSITORY}/releases/tag/v${VERSION}" \
+            --link "https://github.com/${GITHUB_REPOSITORY}" \
+            -o "dist/appcast.xml" \
+            "$STAGE_DIR"
+
+          rm -rf "$SPARKLE_DIR" "$STAGE_DIR"
+          cat dist/appcast.xml
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -223,6 +281,7 @@ jobs:
             dist/*.dmg
             dist/*.zip
             dist/SHA256SUMS.txt
+            dist/*.xml
           if-no-files-found: error
           retention-days: 7
 

@@ -1,39 +1,42 @@
-//
-//  BentoZipUITests.swift
-//  BentoZipUITests
-//
-//  Created by alikia on 2026/5/28.
-//
-
 import XCTest
 
 final class BentoZipUITests: XCTestCase {
-
     override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
         continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
-    }
-
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    func testWelcomeScreenDisplaysMainWindowAndControls() throws {
         let app = XCUIApplication()
         app.launch()
 
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        let mainWindow = app.windows.firstMatch
+        XCTAssertTrue(mainWindow.waitForExistence(timeout: 5))
+
+        XCTAssertTrue(app.staticTexts["BentoZip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Drop files or archives anywhere to start"].exists)
+        XCTAssertTrue(app.staticTexts["Recents"].exists)
+
+        let newArchiveButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "New Archive")
+        ).firstMatch
+        XCTAssertTrue(newArchiveButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(newArchiveButton.isEnabled)
+
+        let openArchiveButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Open Archive")
+        ).firstMatch
+        XCTAssertTrue(openArchiveButton.exists)
+        XCTAssertTrue(openArchiveButton.isEnabled)
+
+        let setupButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Setup")
+        ).firstMatch
+        XCTAssertTrue(setupButton.exists)
     }
 
     @MainActor
     func testLaunchPerformance() throws {
-        // This measures how long it takes to launch your application.
         measure(metrics: [XCTApplicationLaunchMetric()]) {
             XCUIApplication().launch()
         }

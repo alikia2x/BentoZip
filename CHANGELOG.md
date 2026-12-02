@@ -4,6 +4,15 @@ All notable changes to BentoZip are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
+### Added
+- Integrated Sparkle 2 automatic updates with EdDSA signature verification, background update checks that prompt when a new version is available, and an automatically generated `appcast.xml` release asset.
+- Added a Software Update section in General Settings with toggles for automatic update checking and downloading, last checked timestamp, and manual Check for Updates control.
+
+### Changed
+- Modularized `BentoZipCore`, `bento7z` C++ commands, settings and inspector views, and unit test suites, and expanded UI smoke test coverage.
+
 ## [1.0.8] - 2026-12-02
 
 ### Added

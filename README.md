@@ -11,7 +11,7 @@ BentoZip is a fast, local-first archive manager built for macOS 14+. Open an arc
 - **Wide read & extraction support**: Open and extract `RAR`, `ISO`, `XAR` / `PKG`, `CAB`, `WIM`, `CPIO`, `LZMA`, `DEB`, `RPM`, `LZH`, `SquashFS`, `VMDK`, `CHM`, `ARJ`, `EPUB`, `LZ4` / `TAR.LZ4`, `Brotli`, and split volumes, with automatic CJK filename encoding recovery for legacy `ZIP` archives.
 - **In-place editing & verification**: Rename, move, add, delete, or change passwords directly inside `ZIP`, `7z`, and `TAR` archives, drill into nested archives, save changes back automatically after editing files in external apps, verify archive integrity, and compute `SHA-256` / `MD5` checksums.
 - **Workflow & security tools**: Save reusable Compression Presets, compress multiple items into separate archives or extract multiple archives at once, and store archive passwords in the macOS Keychain Password Vault with Touch ID unlock and a built-in strong password generator.
-- **Deep macOS integration**: Works across the macOS Services menu, Quick Look extension, Finder Sync context menu, Spotlight archive indexing, Apple Shortcuts, a `bentozip` CLI wrapper, and an in-app GitHub Releases updater.
+- **Deep macOS integration**: Works across the macOS Services menu, Quick Look extension, Finder Sync context menu, Spotlight archive indexing, Apple Shortcuts, a `bentozip` CLI wrapper, and automatic in-app updates via Sparkle 2.
 
 ## Download & Install
 
@@ -83,6 +83,7 @@ Pushing a `v*` tag triggers `.github/workflows/release.yml`, which verifies the 
 | `APPLE_TEAM_ID` | Apple Developer Team ID |
 | `APPLE_ID` | Apple ID email for `notarytool` |
 | `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password for Apple notarization |
+| `SPARKLE_PRIVATE_KEY` | Sparkle EdDSA (Ed25519) private key exported via `generate_keys -x` for signing `appcast.xml` |
 
 ## License
 

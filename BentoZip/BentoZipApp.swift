@@ -10,7 +10,7 @@ struct BentoZipApp: App {
     private let preferencesManager: PreferencesManager
     private let sharedModelContainer: ModelContainer
     @State private var menuRecents: RecentMenuModel
-    @State private var updateChecker = UpdateChecker()
+    @State private var softwareUpdate = SoftwareUpdateController.shared
 
     init() {
         let manager = PreferencesManager()
@@ -41,8 +41,9 @@ struct BentoZipApp: App {
                 }
 
                 Button("Check for Updates…") {
-                    UpdateCheckWindowController.shared.showAndCheck(using: updateChecker)
+                    softwareUpdate.checkForUpdates()
                 }
+                .disabled(!softwareUpdate.canCheckForUpdates)
             }
 
             CommandGroup(replacing: .newItem) {
@@ -396,6 +397,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             DragDropManager.shared.cleanupStaleTempDirectories()
             TransferWindowController.shared.startObserving()
+            SoftwareUpdateController.shared.startIfNeeded()
             NSApp.servicesProvider = BentoZipServicesProvider.shared
             NSUpdateDynamicServices()
             DocumentWindowRouter.shared.drainPendingFinderActions()
