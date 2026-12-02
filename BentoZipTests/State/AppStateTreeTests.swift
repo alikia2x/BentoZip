@@ -155,8 +155,8 @@ struct AppStateTreeTests {
         let appState = AppState()
         appState.loadFiles(from: [sub])
 
-        for _ in 0..<50 {
-            if appState.mode == .compress && !appState.isLoading {
+        for _ in 0..<150 {
+            if appState.mode == .compress && !appState.isLoading && !appState.isCalculatingSizes && !appState.fileEntries.isEmpty {
                 break
             }
             try await Task.sleep(for: .milliseconds(20))
@@ -165,6 +165,7 @@ struct AppStateTreeTests {
         #expect(appState.mode == .compress)
         #expect(appState.showInspector)
         #expect(!appState.isLoading)
+        #expect(!appState.isCalculatingSizes)
         #expect(appState.fileEntries.count == 1)
         #expect(appState.fileEntries[0].name == "Album")
         #expect(appState.totalSize == 128)
@@ -173,7 +174,7 @@ struct AppStateTreeTests {
         // Lazy expansion loads immediate children while preserving entry ID
         let originalID = appState.fileEntries[0].id
         appState.loadChildrenIfNeeded(for: appState.fileEntries[0])
-        for _ in 0..<50 {
+        for _ in 0..<150 {
             if appState.fileEntries[0].hasLoadedChildren { break }
             try await Task.sleep(for: .milliseconds(20))
         }
