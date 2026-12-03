@@ -19,6 +19,13 @@ struct BentoZipApp: App {
         self.sharedModelContainer = container
         _menuRecents = State(initialValue: RecentMenuModel(preferencesManager: manager))
         DocumentWindowRouter.shared.configurePreferencesManager(manager)
+        DocumentWindowRouter.shared.configureWindowOpener { request in
+            WorkspaceWindowController.open(
+                request: request,
+                preferencesManager: manager,
+                modelContainer: container
+            )
+        }
     }
 
     var body: some Scene {
@@ -126,7 +133,6 @@ private struct WindowRootView: View {
     let initialRequest: WorkspaceLaunchRequest
     let preferencesManager: PreferencesManager
 
-    @Environment(\.openWindow) private var openWindow
     @State private var appState = AppState()
     @State private var progressState = ProgressState()
     @State private var uiState = WorkspaceUIState()
@@ -151,9 +157,6 @@ private struct WindowRootView: View {
                     uiState: uiState,
                     initialRequest: initialRequest
                 )
-                DocumentWindowRouter.shared.configureWindowOpener { request in
-                    openWindow(id: "workspace", value: request)
-                }
                 DocumentWindowRouter.shared.drainPendingFinderActions()
                 TransferWindowController.shared.startObserving()
 
@@ -392,6 +395,83 @@ private struct WorkspaceMenuCommands: Commands {
     }
 }
 
+@MainActor
+private final class WorkspaceWindowController: NSWindowController, NSWindowDelegate {
+    private static var activeControllers: Set<WorkspaceWindowController> = []
+    private static var cascadeOrigin: NSPoint = .zero
+
+    static func open(
+        request: WorkspaceLaunchRequest,
+        preferencesManager: PreferencesManager,
+        modelContainer: ModelContainer
+    ) {
+        let controller = WorkspaceWindowController(
+            request: request,
+            preferencesManager: preferencesManager,
+            modelContainer: modelContainer
+        )
+        activeControllers.insert(controller)
+        controller.showAndPosition()
+    }
+
+    private init(
+        request: WorkspaceLaunchRequest,
+        preferencesManager: PreferencesManager,
+        modelContainer: ModelContainer
+    ) {
+        let rootView = WindowRootView(
+            initialRequest: request,
+            preferencesManager: preferencesManager
+        )
+        .modelContainer(modelContainer)
+
+        let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = [.minSize]
+        let window = NSWindow(contentViewController: hosting)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = (request == .empty) ? .none : .automatic
+        window.setContentSize(NSSize(width: 960, height: 580))
+        window.contentMinSize = NSSize(width: 700, height: 440)
+        window.isReleasedWhenClosed = false
+
+        super.init(window: window)
+        window.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func showAndPosition() {
+        guard let window else { return }
+        if Self.cascadeOrigin == .zero {
+            if let anchor = DocumentWindowRouter.shared.activeWorkspaceWindow {
+                Self.cascadeOrigin = anchor.cascadeTopLeft(from: .zero)
+                Self.cascadeOrigin = window.cascadeTopLeft(from: Self.cascadeOrigin)
+            } else {
+                window.center()
+                Self.cascadeOrigin = window.cascadeTopLeft(from: .zero)
+            }
+        } else {
+            Self.cascadeOrigin = window.cascadeTopLeft(from: Self.cascadeOrigin)
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closingWindow = (notification.object as? NSWindow) ?? window {
+            DocumentWindowRouter.shared.unregister(window: closingWindow)
+        }
+        Self.activeControllers.remove(self)
+        if Self.activeControllers.isEmpty {
+            Self.cascadeOrigin = .zero
+        }
+    }
+}
+
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
@@ -401,6 +481,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.servicesProvider = BentoZipServicesProvider.shared
             NSUpdateDynamicServices()
             DocumentWindowRouter.shared.drainPendingFinderActions()
+        }
+    }
+
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        MainActor.assumeIsolated {
+            !DocumentWindowRouter.shared.hasReceivedExternalOpen && !DocumentWindowRouter.shared.hasAnyWorkspaceWindows
         }
     }
 

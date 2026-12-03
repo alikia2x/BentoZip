@@ -4,6 +4,12 @@ All notable changes to BentoZip are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-03
+
+### Fixed
+- Fixed cold launches from Finder (`Open With` / double-click / Finder Sync actions) and subsequent `File > New Window` or Dock reopen commands failing to open any workspace window when SwiftUI suppresses the initial `WindowGroup` scene.
+- Ensured closing workspace windows unregisters them immediately, prevented closed or non-workspace windows from being reused or used as cascade anchors, and drained queued Finder actions before the untitled-window check.
+
 ## [1.1.1] - 2026-12-02
 
 ### Changed

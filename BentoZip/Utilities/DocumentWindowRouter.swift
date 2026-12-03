@@ -154,6 +154,13 @@ final class DocumentWindowRouter {
         activeWindowRecord()?.uiState
     }
 
+    var activeWorkspaceWindow: NSWindow? {
+        if let active = activeWindowRecord()?.window, active.isVisible {
+            return active
+        }
+        return records.values.compactMap(\.window).first { $0.isVisible }
+    }
+
     private func activeWindowRecord() -> WindowRecord? {
         pruneDeadWindows()
         if let keyWindow = NSApplication.shared.keyWindow,
@@ -170,6 +177,11 @@ final class DocumentWindowRouter {
     var hasVisibleWorkspaceWindows: Bool {
         pruneDeadWindows()
         return records.values.contains { $0.window?.isVisible == true }
+    }
+
+    var hasAnyWorkspaceWindows: Bool {
+        pruneDeadWindows()
+        return !records.isEmpty || planner.preRegisteredEmptyCount > 0
     }
 
     var firstMiniaturizedWorkspaceWindow: NSWindow? {
@@ -392,7 +404,8 @@ final class DocumentWindowRouter {
 
     private func existingWindow(forArchivePath standardizedPath: String) -> NSWindow? {
         for record in records.values {
-            guard let window = record.window else { continue }
+            guard let window = record.window,
+                  window.isVisible || window.isMiniaturized else { continue }
             let statePath = (record.appState?.mode == .browseArchive)
                 ? record.appState?.sourceArchiveURL?.standardizedFileURL.path
                 : nil
@@ -406,13 +419,15 @@ final class DocumentWindowRouter {
     private func orderedAttachedEmptyStates() -> [AppState] {
         var states: [AppState] = []
         if let keyWindow = NSApplication.shared.keyWindow,
+           keyWindow.isVisible || keyWindow.isMiniaturized,
            let keyRecord = records[ObjectIdentifier(keyWindow)],
            let keyState = keyRecord.appState,
            keyState.mode == .empty {
             states.append(keyState)
         }
         for record in records.values {
-            if record.window != nil,
+            if let window = record.window,
+               window.isVisible || window.isMiniaturized,
                let state = record.appState,
                state.mode == .empty,
                !states.contains(where: { $0 === state }) {
@@ -503,15 +518,27 @@ struct WindowDocumentBridge: NSViewRepresentable {
         weak var progressState: ProgressState?
         weak var uiState: WorkspaceUIState?
         private weak var trackedWindow: NSWindow?
+        nonisolated(unsafe) private var closeObserver: NSObjectProtocol?
+
+        deinit {
+            if let closeObserver {
+                NotificationCenter.default.removeObserver(closeObserver)
+            }
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let previous = trackedWindow, previous !== window {
+                if let closeObserver {
+                    NotificationCenter.default.removeObserver(closeObserver)
+                    self.closeObserver = nil
+                }
                 DocumentWindowRouter.shared.unregister(window: previous)
                 trackedWindow = nil
             }
             if let window, let appState {
                 trackedWindow = window
+                observeWindowClose(window)
                 bindCloseCallback(to: window, appState: appState)
                 DocumentWindowRouter.shared.register(
                     window: window,
@@ -519,6 +546,27 @@ struct WindowDocumentBridge: NSViewRepresentable {
                     progressState: progressState,
                     uiState: uiState
                 )
+            }
+        }
+
+        private func observeWindowClose(_ window: NSWindow) {
+            if let closeObserver {
+                NotificationCenter.default.removeObserver(closeObserver)
+                self.closeObserver = nil
+            }
+            closeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.appState?.cancelBackgroundTasks()
+                    if let window {
+                        DocumentWindowRouter.shared.unregister(window: window)
+                    }
+                    self.trackedWindow = nil
+                }
             }
         }
 
@@ -534,6 +582,10 @@ struct WindowDocumentBridge: NSViewRepresentable {
         }
 
         func detachFromWindow() {
+            if let closeObserver {
+                NotificationCenter.default.removeObserver(closeObserver)
+                self.closeObserver = nil
+            }
             appState?.activeConflictPrompt?.cancel()
             appState?.activeConflictPrompt = nil
             appState?.onRequestCloseWindow = nil
