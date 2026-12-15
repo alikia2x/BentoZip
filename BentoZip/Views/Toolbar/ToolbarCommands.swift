@@ -72,15 +72,40 @@ struct ToolbarCommands: ToolbarContent {
                     .disabled(selectedCount == 0 || isBusy)
                     .help("Remove Selected")
 
-                    Button {
-                        Task {
-                            await appState.coordinator.compress(
-                                appState: appState,
-                                progressState: progressState
-                            )
+                    Menu {
+                        Button {
+                            Task {
+                                await appState.coordinator.compress(
+                                    appState: appState,
+                                    progressState: progressState,
+                                    chooseDestination: false
+                                )
+                            }
+                        } label: {
+                            Label("Compress", systemImage: "archivebox")
+                        }
+
+                        Button {
+                            Task {
+                                await appState.coordinator.compress(
+                                    appState: appState,
+                                    progressState: progressState,
+                                    chooseDestination: true
+                                )
+                            }
+                        } label: {
+                            Label("Compress To…", systemImage: "folder.badge.plus")
                         }
                     } label: {
                         Label("Compress", systemImage: "archivebox")
+                    } primaryAction: {
+                        Task {
+                            await appState.coordinator.compress(
+                                appState: appState,
+                                progressState: progressState,
+                                chooseDestination: false
+                            )
+                        }
                     }
                     .disabled(!hasRootItems || isBusy)
                     .help("Create Archive")

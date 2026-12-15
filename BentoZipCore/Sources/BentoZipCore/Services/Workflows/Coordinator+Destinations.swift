@@ -11,7 +11,35 @@ extension CompressionCoordinator {
             || env["SWIFT_TESTING_ENABLED"] != nil
     }
 
-    func resolveCompressSaveURL(sourceURLs: [URL], settings: CompressionSettings) -> URL? {
+    func preferredInitialSaveDirectory(
+        sourceURLs: [URL],
+        preferencesManager: PreferencesManager?
+    ) -> URL? {
+        if let saved = preferencesManager?.loadPreferences().lastSaveDirectory, !saved.isEmpty {
+            let candidate = URL(fileURLWithPath: saved, isDirectory: true).standardizedFileURL
+            if Bento7zPathSafety.itemStatus(at: candidate).isDirectory {
+                return candidate
+            }
+        }
+        if PathUtils.allShareParentDirectory(sourceURLs), let first = sourceURLs.first {
+            return first.deletingLastPathComponent().standardizedFileURL
+        }
+        return PathUtils.commonParentDirectory(of: sourceURLs)?.standardizedFileURL
+            ?? sourceURLs.first?.deletingLastPathComponent().standardizedFileURL
+    }
+
+    func recordLastSaveDirectory(_ directoryURL: URL, preferencesManager: PreferencesManager?) {
+        preferencesManager?.updatePreferences { prefs in
+            prefs.lastSaveDirectory = directoryURL.path
+        }
+    }
+
+    func resolveCompressSaveURL(
+        sourceURLs: [URL],
+        settings: CompressionSettings,
+        chooseDestination: Bool = false,
+        preferencesManager: PreferencesManager? = nil
+    ) -> URL? {
         let fallbackStem = AppState.defaultArchiveStem(for: sourceURLs)
         let archiveName = PathUtils.normalizedArchiveFileName(
             settings.archiveName,
@@ -19,7 +47,9 @@ extension CompressionCoordinator {
             fallbackStem: fallbackStem
         )
 
-        if PathUtils.allShareParentDirectory(sourceURLs), let first = sourceURLs.first {
+        if !chooseDestination,
+           PathUtils.allShareParentDirectory(sourceURLs),
+           let first = sourceURLs.first {
             let parent = first.deletingLastPathComponent()
             let proposed = parent.appendingPathComponent(archiveName)
             return PathUtils.uniqueFileURL(for: proposed)
@@ -28,9 +58,68 @@ extension CompressionCoordinator {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = archiveName
         panel.allowedContentTypes = [.archive, .data]
+        panel.canCreateDirectories = true
+        panel.prompt = String(localized: "Compress", bundle: .module)
+        panel.directoryURL = preferredInitialSaveDirectory(
+            sourceURLs: sourceURLs,
+            preferencesManager: preferencesManager
+        )
         let response = panel.runModal()
         guard response == .OK, let url = panel.url else { return nil }
+        recordLastSaveDirectory(url.deletingLastPathComponent(), preferencesManager: preferencesManager)
         return url
+    }
+
+    func resolveCompressEachDestinationDirectory(
+        sourceURLs: [URL],
+        preferencesManager: PreferencesManager? = nil
+    ) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = String(localized: "Compress Here", bundle: .module)
+        panel.message = String(localized: "Choose a destination folder for the compressed archives.", bundle: .module)
+        panel.directoryURL = preferredInitialSaveDirectory(
+            sourceURLs: sourceURLs,
+            preferencesManager: preferencesManager
+        )
+        let response = panel.runModal()
+        guard response == .OK, let chosenDir = panel.url else { return nil }
+        recordLastSaveDirectory(chosenDir, preferencesManager: preferencesManager)
+        return chosenDir
+    }
+
+    /// Present a Save panel with a format selector for direct "Compress To…" invocations from Finder or Services.
+    public func presentDirectCompressSavePanel(
+        sourceURLs: [URL],
+        defaultFormat: ArchiveFormat,
+        preferencesManager: PreferencesManager? = nil
+    ) -> (url: URL, format: ArchiveFormat)? {
+        guard !sourceURLs.isEmpty else { return nil }
+        let stem = AppState.defaultArchiveStem(for: sourceURLs)
+        let initialName = "\(stem).\(defaultFormat.fileExtension)"
+
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = initialName
+        panel.allowedContentTypes = [.archive, .data]
+        panel.canCreateDirectories = true
+        panel.prompt = String(localized: "Compress", bundle: .module)
+        panel.directoryURL = preferredInitialSaveDirectory(
+            sourceURLs: sourceURLs,
+            preferencesManager: preferencesManager
+        )
+
+        let accessory = DirectCompressFormatAccessory(panel: panel, initialFormat: defaultFormat)
+        panel.accessoryView = accessory.view
+
+        let response = withExtendedLifetime(accessory) {
+            panel.runModal()
+        }
+        guard response == .OK, let url = panel.url else { return nil }
+        recordLastSaveDirectory(url.deletingLastPathComponent(), preferencesManager: preferencesManager)
+        return (url, accessory.selectedFormat)
     }
 
     func resolveExtractDestinationURL(
@@ -425,5 +514,68 @@ extension CompressionCoordinator {
                 try? fm.moveItem(at: stagingWrapper, to: wrapper)
             }
         }
+    }
+}
+
+@MainActor
+private final class DirectCompressFormatAccessory: NSObject {
+    let view: NSView
+    private(set) var selectedFormat: ArchiveFormat
+    private weak var panel: NSSavePanel?
+    private let formatPopup: NSPopUpButton
+
+    init(panel: NSSavePanel, initialFormat: ArchiveFormat) {
+        self.panel = panel
+        self.selectedFormat = initialFormat
+
+        let label = NSTextField(labelWithString: String(localized: "Format:", bundle: .module))
+        label.font = .systemFont(ofSize: NSFont.systemFontSize)
+        label.alignment = .right
+
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for format in ArchiveFormat.allCases {
+            popup.addItem(withTitle: format.rawValue)
+        }
+        if let index = ArchiveFormat.allCases.firstIndex(of: initialFormat) {
+            popup.selectItem(at: index)
+        }
+        self.formatPopup = popup
+
+        let stack = NSStackView(views: [label, popup])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 44))
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -12),
+            popup.widthAnchor.constraint(greaterThanOrEqualToConstant: 140),
+        ])
+        self.view = container
+
+        super.init()
+        popup.target = self
+        popup.action = #selector(formatChanged(_:))
+    }
+
+    @objc private func formatChanged(_ sender: NSPopUpButton) {
+        let index = sender.indexOfSelectedItem
+        guard ArchiveFormat.allCases.indices.contains(index) else { return }
+        let previousFormat = selectedFormat
+        let newFormat = ArchiveFormat.allCases[index]
+        guard previousFormat != newFormat else { return }
+        selectedFormat = newFormat
+        guard let panel else { return }
+        panel.nameFieldStringValue = CompressionSettings.archiveNameWithSyncedExtension(
+            panel.nameFieldStringValue,
+            oldFormat: previousFormat,
+            newFormat: newFormat
+        )
     }
 }

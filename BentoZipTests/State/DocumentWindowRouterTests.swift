@@ -222,18 +222,26 @@ struct DocumentWindowRouterTests {
             paths: ["/tmp/c.zip"],
             createdAt: now
         )
+        let third = FinderActionRequest(
+            action: .compressTo,
+            paths: ["/tmp/d.txt"],
+            createdAt: now.addingTimeInterval(1)
+        )
 
         try queue.enqueue(stale)
         try queue.enqueue(invalid)
         try queue.enqueue(first)
         try queue.enqueue(second)
+        try queue.enqueue(third)
 
         let drained = queue.drain(now: now)
-        #expect(drained.count == 2)
+        #expect(drained.count == 3)
         #expect(drained[0].id == first.id)
         #expect(drained[0].validFileURLs.map(\.path) == ["/tmp/a.txt", "/tmp/b.txt"])
         #expect(drained[1].id == second.id)
         #expect(drained[1].action == .extract)
+        #expect(drained[2].id == third.id)
+        #expect(drained[2].action == .compressTo)
 
         // Second drain must be empty and all files removed.
         #expect(queue.drain(now: now).isEmpty)

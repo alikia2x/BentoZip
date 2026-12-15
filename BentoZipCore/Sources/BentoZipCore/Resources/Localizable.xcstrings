@@ -136,6 +136,36 @@
     "Checksums can only be computed for files." : {
 
     },
+    "Choose a destination folder for the compressed archives." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择压缩包的目标保存文件夹。"
+          }
+        }
+      }
+    },
+    "Compress" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩"
+          }
+        }
+      }
+    },
+    "Compress Here" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩到此处"
+          }
+        }
+      }
+    },
     "Compressing %lld items…" : {
 
     },
@@ -145,6 +175,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在压缩…"
+          }
+        }
+      }
+    },
+    "Compression Failed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩失败"
           }
         }
       }
@@ -481,6 +521,16 @@
     },
     "Folders cannot be compressed directly into a single .zst stream. Choose TAR.ZST (.tar.zst) instead." : {
 
+    },
+    "Format:" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "格式："
+          }
+        }
+      }
     },
     "Incorrect password. Please try again." : {
       "localizations" : {

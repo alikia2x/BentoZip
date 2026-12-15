@@ -180,44 +180,68 @@ struct CompressInspectorView: View {
             InspectorCard("Exclude") {
                 ExclusionPatternsEditor(patterns: $appState.compressionSettings.exclusionPatterns)
             }
+
+            HStack(spacing: 6) {
+                Button("Save as Default") {
+                    appState.savePreferences()
+                    feedbackTask?.cancel()
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        savedFeedbackVisible = true
+                    }
+                    feedbackTask = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(1.4))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            savedFeedbackVisible = false
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+
+                if savedFeedbackVisible {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .transition(.opacity)
+                }
+
+                Spacer()
+            }
+            .padding(.horizontal, 4)
+            .padding(.top, 2)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            let isBusy = appState.rootNodes.isEmpty || appState.isLoading || progressState.isOperationInProgress
+
             VStack(spacing: 0) {
                 Divider()
                 HStack(spacing: 8) {
-                    Button("Save as Default") {
-                        appState.savePreferences()
-                        feedbackTask?.cancel()
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            savedFeedbackVisible = true
-                        }
-                        feedbackTask = Task { @MainActor in
-                            try? await Task.sleep(for: .seconds(1.4))
-                            guard !Task.isCancelled else { return }
-                            withAnimation(.easeOut(duration: 0.14)) {
-                                savedFeedbackVisible = false
-                            }
+                    Button("Compress To…") {
+                        Task {
+                            await appState.coordinator.compress(
+                                appState: appState,
+                                progressState: progressState,
+                                chooseDestination: true
+                            )
                         }
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(isBusy)
 
-                    if savedFeedbackVisible {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                            .transition(.opacity)
-                    }
-
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     Button {
                         Task {
                             await appState.coordinator.compress(
                                 appState: appState,
-                                progressState: progressState
+                                progressState: progressState,
+                                chooseDestination: false
                             )
                         }
                     } label: {
@@ -226,7 +250,9 @@ struct CompressInspectorView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.regular)
-                    .disabled(appState.rootNodes.isEmpty || appState.isLoading || progressState.isOperationInProgress)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(isBusy)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)

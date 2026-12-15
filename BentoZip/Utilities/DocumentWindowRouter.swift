@@ -383,6 +383,8 @@ final class DocumentWindowRouter {
             switch request.action {
             case .compress:
                 openFilesToCompress(fileURLs)
+            case .compressTo:
+                BentoZipServicesProvider.shared.compressURLsToDestination(fileURLs)
             case .extract:
                 BentoZipServicesProvider.shared.extractArchivesHere(fileURLs)
             case .browse:

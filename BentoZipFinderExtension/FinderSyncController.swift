@@ -59,6 +59,14 @@ final class FinderSyncController: FIFinderSync {
         compressItem.target = self
         menu.addItem(compressItem)
 
+        let compressToItem = NSMenuItem(
+            title: String(localized: "Compress To…"),
+            action: #selector(compressSelectedTo(_:)),
+            keyEquivalent: ""
+        )
+        compressToItem.target = self
+        menu.addItem(compressToItem)
+
         let containsArchive = selectedURLs.contains(where: Self.looksLikeArchiveURL(_:))
         if containsArchive {
             let extractItem = NSMenuItem(
@@ -85,6 +93,12 @@ final class FinderSyncController: FIFinderSync {
         let urls = activeTargetURLs()
         guard !urls.isEmpty else { return }
         dispatchToHostApp(action: "compress", urls: urls)
+    }
+
+    @objc private func compressSelectedTo(_ sender: Any?) {
+        let urls = activeTargetURLs()
+        guard !urls.isEmpty else { return }
+        dispatchToHostApp(action: "compressTo", urls: urls)
     }
 
     @objc private func extractSelectedHere(_ sender: Any?) {

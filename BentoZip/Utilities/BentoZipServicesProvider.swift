@@ -23,6 +23,41 @@ final class BentoZipServicesProvider: NSObject {
         DocumentWindowRouter.shared.openFilesToCompress(urls)
     }
 
+    @objc func compressToWithBentoZip(
+        _ pboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        guard let urls = extractFileURLs(from: pboard), !urls.isEmpty else {
+            error.pointee = String(localized: "No files or folders were provided to compress.") as NSString
+            return
+        }
+        compressURLsToDestination(urls)
+    }
+
+    func compressURLsToDestination(_ urls: [URL]) {
+        Task { @MainActor in
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            let manager = DocumentWindowRouter.shared.preferencesManager
+            let basePrefs = manager?.loadPreferences() ?? AppPreferences()
+            let defaultFormat = ArchiveFormat.fromPersistedValue(basePrefs.defaultFormat) ?? .zip
+            let coordinator = CompressionCoordinator()
+            guard let selection = coordinator.presentDirectCompressSavePanel(
+                sourceURLs: urls,
+                defaultFormat: defaultFormat,
+                preferencesManager: manager
+            ) else {
+                return
+            }
+            await coordinator.compressDirectly(
+                sourceURLs: urls,
+                to: selection.url,
+                format: selection.format,
+                preferencesManager: manager
+            )
+        }
+    }
+
     @objc func extractHereWithBentoZip(
         _ pboard: NSPasteboard,
         userData: String?,

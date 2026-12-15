@@ -312,6 +312,105 @@ struct CoordinatorOperationsTests {
         #expect(entriesB.map(\.name) == ["beta.txt"])
     }
 
+    @Test func compress_withExplicitDestinationURLAndDirectory_writesToChosenLocation() async throws {
+        let dir = try CoordinatorTestHelpers.makeTempDir(prefix: "CompressToTest")
+        defer { try? fm.removeItem(at: dir) }
+
+        let srcDir = dir.appendingPathComponent("src")
+        let outDir = dir.appendingPathComponent("custom-output")
+        try fm.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        let fileA = srcDir.appendingPathComponent("alpha.txt")
+        let fileB = srcDir.appendingPathComponent("beta.txt")
+        try "alpha".write(to: fileA, atomically: true, encoding: .utf8)
+        try "beta".write(to: fileB, atomically: true, encoding: .utf8)
+
+        let engine = Bento7zEngine()
+        let coordinator = CompressionCoordinator(engine: engine)
+        let appState = AppState()
+        appState.coordinator = coordinator
+        appState.revealInFinderAfterExtract = false
+
+        // 1. Single archive with explicit destinationURL
+        await appState.loadFilesAsync(from: [fileA, fileB])
+        appState.compressionSettings.format = .zip
+        let explicitArchiveURL = outDir.appendingPathComponent("CustomBundle.zip")
+        let progressState = ProgressState()
+        await coordinator.compress(
+            appState: appState,
+            progressState: progressState,
+            destinationURL: explicitArchiveURL
+        )
+
+        #expect(appState.lastError == nil)
+        #expect(fm.fileExists(atPath: explicitArchiveURL.path))
+        #expect(!fm.fileExists(atPath: srcDir.appendingPathComponent("archive.zip").path))
+        let explicitEntries = try await engine.listEntries(in: explicitArchiveURL)
+        #expect(Set(explicitEntries.map(\.name)) == ["alpha.txt", "beta.txt"])
+
+        // 2. Separate archives with explicit destinationDirectory
+        appState.compressionSettings.compressEachSeparately = true
+        await coordinator.compress(
+            appState: appState,
+            progressState: progressState,
+            destinationDirectory: outDir
+        )
+
+        #expect(appState.lastError == nil)
+        let separateA = outDir.appendingPathComponent("alpha.zip")
+        let separateB = outDir.appendingPathComponent("beta.zip")
+        #expect(fm.fileExists(atPath: separateA.path))
+        #expect(fm.fileExists(atPath: separateB.path))
+        #expect(!fm.fileExists(atPath: srcDir.appendingPathComponent("alpha.zip").path))
+        #expect(!fm.fileExists(atPath: srcDir.appendingPathComponent("beta.zip").path))
+    }
+
+    @Test func compressDirectly_writesArchiveRecordsRecentAndResolvesPreferredInitialDirectory() async throws {
+        let dir = try CoordinatorTestHelpers.makeTempDir(prefix: "CompressDirectTest")
+        defer { try? fm.removeItem(at: dir) }
+
+        let srcDir = dir.appendingPathComponent("src")
+        let destDir = dir.appendingPathComponent("dest")
+        try fm.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+
+        let fileURL = srcDir.appendingPathComponent("report.txt")
+        try "direct-payload".write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let manager = try CoordinatorTestHelpers.makeInMemoryPreferencesManager()
+        manager.updatePreferences { prefs in
+            prefs.revealInFinderAfterExtract = false
+            prefs.defaultCompressionLevel = CompressionLevel.fast.rawValue
+        }
+
+        let coordinator = CompressionCoordinator(engine: Bento7zEngine())
+        let outputURL = destDir.appendingPathComponent("DirectReport.7z")
+
+        await coordinator.compressDirectly(
+            sourceURLs: [fileURL],
+            to: outputURL,
+            format: .sevenZip,
+            preferencesManager: manager
+        )
+
+        #expect(fm.fileExists(atPath: outputURL.path))
+        let entries = try await Bento7zEngine().listEntries(in: outputURL)
+        #expect(entries.map(\.name) == ["report.txt"])
+        #expect(manager.loadPreferences().recentArchives.first == outputURL.path)
+
+        // Initial save directory uses recorded lastSaveDirectory when valid, falling back to common parent otherwise.
+        #expect(coordinator.preferredInitialSaveDirectory(sourceURLs: [fileURL], preferencesManager: manager)?.path == srcDir.standardizedFileURL.path)
+        coordinator.recordLastSaveDirectory(destDir, preferencesManager: manager)
+        #expect(coordinator.preferredInitialSaveDirectory(sourceURLs: [fileURL], preferencesManager: manager)?.path == destDir.standardizedFileURL.path)
+
+        // Stale non-existent lastSaveDirectory falls back cleanly to common parent directory.
+        manager.updatePreferences { prefs in
+            prefs.lastSaveDirectory = dir.appendingPathComponent("missing-dir").path
+        }
+        #expect(coordinator.preferredInitialSaveDirectory(sourceURLs: [fileURL], preferencesManager: manager)?.path == srcDir.standardizedFileURL.path)
+    }
+
     // MARK: - Extraction, Conflicts, Quarantine & Integrity Testing
 
     @Test func extract_twiceUsesUniqueFolderAndHandlesSameNameUnwrap() async throws {

@@ -4,6 +4,15 @@ All notable changes to BentoZip are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
+### Added
+- Added **Compress To…** support across the compression inspector, toolbar Compress menu, `Archive > Compress To…` (`⌘⇧K`) menu bar command, Finder Sync extension context menu, and macOS Services (`Compress To… with BentoZip`).
+- Added destination folder selection when using **Compress To…** with **Compress each item separately**, format selection inside the direct Save panel, and persistent `lastSaveDirectory` tracking.
+
+### Fixed
+- Prevented Dock reopen from opening a spare empty workspace window when no workspace windows are visible or miniaturized.
+
 ## [1.1.2] - 2026-12-03
 
 ### Fixed

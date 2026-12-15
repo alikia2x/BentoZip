@@ -252,6 +252,10 @@ private struct WorkspaceMenuCommands: Commands {
         activeAppState?.mode == .browseArchive
     }
 
+    private var canCompress: Bool {
+        activeAppState?.mode == .compress && !(activeAppState?.rootNodes.isEmpty ?? true)
+    }
+
     private var isBusy: Bool {
         (activeAppState?.isLoading ?? false) || (activeProgressState?.isOperationInProgress ?? false)
     }
@@ -325,6 +329,34 @@ private struct WorkspaceMenuCommands: Commands {
         }
 
         CommandMenu("Archive") {
+            Button("Compress") {
+                guard let appState = activeAppState, let progressState = activeProgressState else { return }
+                Task {
+                    await appState.coordinator.compress(
+                        appState: appState,
+                        progressState: progressState,
+                        chooseDestination: false
+                    )
+                }
+            }
+            .keyboardShortcut("k", modifiers: .command)
+            .disabled(!canCompress || isBusy)
+
+            Button("Compress To…") {
+                guard let appState = activeAppState, let progressState = activeProgressState else { return }
+                Task {
+                    await appState.coordinator.compress(
+                        appState: appState,
+                        progressState: progressState,
+                        chooseDestination: true
+                    )
+                }
+            }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .disabled(!canCompress || isBusy)
+
+            Divider()
+
             Button("Extract Here") {
                 guard let appState = activeAppState, let progressState = activeProgressState else { return }
                 Task {
@@ -504,13 +536,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         MainActor.assumeIsolated {
-            if !DocumentWindowRouter.shared.hasVisibleWorkspaceWindows {
-                if let miniaturized = DocumentWindowRouter.shared.firstMiniaturizedWorkspaceWindow {
-                    miniaturized.deminiaturize(nil)
-                    miniaturized.makeKeyAndOrderFront(nil)
-                } else {
-                    DocumentWindowRouter.shared.openNewEmptyWindow()
-                }
+            if !DocumentWindowRouter.shared.hasVisibleWorkspaceWindows,
+               let miniaturized = DocumentWindowRouter.shared.firstMiniaturizedWorkspaceWindow {
+                miniaturized.deminiaturize(nil)
+                miniaturized.makeKeyAndOrderFront(nil)
             }
         }
         return false

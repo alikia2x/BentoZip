@@ -2,6 +2,7 @@ import Foundation
 
 public enum FinderExtensionAction: String, Codable, Sendable {
     case compress
+    case compressTo
     case extract
     case browse
 }

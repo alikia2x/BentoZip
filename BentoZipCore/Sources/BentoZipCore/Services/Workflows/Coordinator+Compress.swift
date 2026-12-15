@@ -6,7 +6,10 @@ extension CompressionCoordinator {
 
     public func compress(
         appState: AppState,
-        progressState: ProgressState
+        progressState: ProgressState,
+        chooseDestination: Bool = false,
+        destinationURL: URL? = nil,
+        destinationDirectory: URL? = nil
     ) async {
         guard !progressState.isOperationInProgress,
               appState.mode == .compress,
@@ -23,9 +26,23 @@ extension CompressionCoordinator {
         let preferencesManager = appState.preferencesManager
 
         if settings.compressEachSeparately && sourceURLs.count > 1 {
+            let resolvedDir: URL?
+            if let destinationDirectory {
+                resolvedDir = destinationDirectory
+            } else if chooseDestination {
+                guard let chosenDir = resolveCompressEachDestinationDirectory(
+                    sourceURLs: sourceURLs,
+                    preferencesManager: preferencesManager
+                ) else { return }
+                resolvedDir = chosenDir
+            } else {
+                resolvedDir = nil
+            }
+
             await compressEachSeparately(
                 sourceURLs: sourceURLs,
                 settings: settings,
+                destinationDirectory: resolvedDir,
                 shouldReveal: shouldReveal,
                 preferencesManager: preferencesManager,
                 appState: appState,
@@ -34,7 +51,27 @@ extension CompressionCoordinator {
             return
         }
 
-        guard let saveURL = resolveCompressSaveURL(sourceURLs: sourceURLs, settings: settings) else { return }
+        let saveURL: URL
+        if let destinationURL {
+            saveURL = destinationURL
+        } else if let destinationDirectory {
+            let fallbackStem = AppState.defaultArchiveStem(for: sourceURLs)
+            let archiveName = PathUtils.normalizedArchiveFileName(
+                settings.archiveName,
+                format: settings.format,
+                fallbackStem: fallbackStem
+            )
+            saveURL = PathUtils.uniqueFileURL(for: destinationDirectory.appendingPathComponent(archiveName))
+        } else if let resolved = resolveCompressSaveURL(
+            sourceURLs: sourceURLs,
+            settings: settings,
+            chooseDestination: chooseDestination,
+            preferencesManager: preferencesManager
+        ) {
+            saveURL = resolved
+        } else {
+            return
+        }
 
         let context = startOperation(
             progressState: progressState,
@@ -84,9 +121,76 @@ extension CompressionCoordinator {
         }
     }
 
+    /// Compress files directly to a chosen destination archive without opening a workspace window.
+    public func compressDirectly(
+        sourceURLs: [URL],
+        to destinationURL: URL,
+        format: ArchiveFormat,
+        preferencesManager: PreferencesManager?
+    ) async {
+        guard !sourceURLs.isEmpty else { return }
+
+        let prefs = preferencesManager?.loadPreferences() ?? AppPreferences()
+        let level = CompressionLevel(rawValue: prefs.defaultCompressionLevel) ?? .normal
+        let shouldReveal = prefs.revealInFinderAfterExtract
+        let settings = CompressionSettings(
+            format: format,
+            compressionLevel: level,
+            archiveName: destinationURL.lastPathComponent,
+            exclusionPatterns: prefs.exclusionPatterns
+        )
+
+        let totalBytes = await Task.detached(priority: .utility) {
+            sourceURLs.reduce(Int64(0)) { $0 + FileUtils.fileSize(at: $1) }
+        }.value
+
+        let localProgress = ProgressState()
+        let context = startOperation(
+            progressState: localProgress,
+            description: String(localized: "Compressing…", bundle: .module),
+            kind: .compress,
+            totalBytes: totalBytes,
+            destinationURL: destinationURL
+        )
+
+        await runManagedTask(context: context, progressState: localProgress) {
+            do {
+                try await self.engine.create(
+                    from: sourceURLs,
+                    to: destinationURL,
+                    settings: settings,
+                    onProgress: context.progressHandler
+                )
+                try Task.checkCancellation()
+
+                await self.completeOperation(context.id, finalOutputURL: destinationURL) {
+                    preferencesManager?.recordArchive(destinationURL.path)
+                }
+
+                if shouldReveal {
+                    NSWorkspace.shared.activateFileViewerSelecting([destinationURL])
+                }
+            } catch is CancellationError {
+                try? FileManager.default.removeItem(at: destinationURL)
+                self.abortOperation(context.id)
+            } catch {
+                try? FileManager.default.removeItem(at: destinationURL)
+                self.abortOperation(context.id)
+                if !Self.isRunningTests, NSApp != nil {
+                    let alert = NSAlert()
+                    alert.alertStyle = .critical
+                    alert.messageText = String(localized: "Compression Failed", bundle: .module)
+                    alert.informativeText = error.localizedDescription
+                    alert.runModal()
+                }
+            }
+        }
+    }
+
     private func compressEachSeparately(
         sourceURLs: [URL],
         settings: CompressionSettings,
+        destinationDirectory: URL?,
         shouldReveal: Bool,
         preferencesManager: PreferencesManager?,
         appState: AppState,
@@ -99,7 +203,7 @@ extension CompressionCoordinator {
             kind: .compress,
             totalBytes: appState.totalSize,
             totalFiles: totalCount,
-            destinationURL: sourceURLs.first?.deletingLastPathComponent()
+            destinationURL: destinationDirectory ?? sourceURLs.first?.deletingLastPathComponent()
         )
 
         await runManagedTask(context: context, progressState: progressState) {
@@ -113,7 +217,8 @@ extension CompressionCoordinator {
 
                     let stem = AppState.defaultArchiveStem(for: [sourceURL])
                     let fileName = "\(stem).\(settings.format.fileExtension)"
-                    let proposedURL = sourceURL.deletingLastPathComponent().appendingPathComponent(fileName)
+                    let parentDir = destinationDirectory ?? sourceURL.deletingLastPathComponent()
+                    let proposedURL = parentDir.appendingPathComponent(fileName)
                     let itemSaveURL = PathUtils.uniqueFileURL(for: proposedURL)
                     currentSaveURL = itemSaveURL
 

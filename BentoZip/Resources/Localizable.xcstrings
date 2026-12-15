@@ -1285,6 +1285,32 @@
         }
       }
     },
+    "Compress To…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "压缩到…"
+          }
+        }
+      }
+    },
+    "Compress To… with BentoZip" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compress To… with BentoZip"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 BentoZip 压缩到…"
+          }
+        }
+      }
+    },
     "Compress with BentoZip" : {
       "extractionState" : "stale",
       "localizations" : {
