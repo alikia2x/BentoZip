@@ -165,7 +165,7 @@ extension FinderOutlineCoordinator {
             let draggedIDs = Set(dragged.map(\.id))
 
             if let node = item as? FileNode {
-                let targetFolder = node.isDirectory ? node : node.parent
+                let targetFolder = (node.isDirectory && !node.isPackage) ? node : node.parent
                 if let targetFolder {
                     guard !isNodeOrDescendant(targetFolder, ofAnyIn: draggedIDs),
                           !dragged.allSatisfy({ $0.parent?.id == targetFolder.id }) else {
@@ -191,7 +191,7 @@ extension FinderOutlineCoordinator {
         guard !urls.isEmpty else { return [] }
 
         if appState.isWritableArchive, let node = item as? FileNode {
-            let folderNode = node.isDirectory ? node : node.parent
+            let folderNode = (node.isDirectory && !node.isPackage) ? node : node.parent
             if let folderNode {
                 let row = outlineView.row(forItem: folderNode)
                 if row >= 0 {
@@ -223,7 +223,7 @@ extension FinderOutlineCoordinator {
 
             let targetDir: String
             if let node = item as? FileNode,
-               let targetFolder = node.isDirectory ? node : node.parent {
+               let targetFolder = (node.isDirectory && !node.isPackage) ? node : node.parent {
                 guard !isNodeOrDescendant(targetFolder, ofAnyIn: draggedIDs),
                       let rel = targetFolder.archiveRelativePath else {
                     return false
@@ -258,7 +258,7 @@ extension FinderOutlineCoordinator {
         } else if appState.isWritableArchive {
             let targetPrefix: String
             if let node = item as? FileNode,
-               let folderNode = node.isDirectory ? node : node.parent,
+               let folderNode = (node.isDirectory && !node.isPackage) ? node : node.parent,
                let relPath = folderNode.archiveRelativePath {
                 targetPrefix = normalizedRelativePrefix(relPath)
             } else {
@@ -317,7 +317,9 @@ extension FinderOutlineCoordinator {
         }
 
         let fileType: String
-        if node.isDirectory {
+        if node.isPackage, let pkgType = PackageTypeDetector.packageType(forName: node.name) {
+            fileType = pkgType.identifier
+        } else if node.isDirectory {
             fileType = UTType.folder.identifier
         } else {
             fileType = UTType(filenameExtension: node.url.pathExtension)?.identifier ?? UTType.data.identifier

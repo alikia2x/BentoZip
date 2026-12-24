@@ -784,4 +784,254 @@ struct CoordinatorOperationsTests {
         #expect(failedResult.itemsCount == 0)
         #expect(failedResult.errorMessage != nil)
     }
+
+    // MARK: - macOS Package / Bundle Round-Trip (Browse & Extract)
+
+    private func makeMockAppBundle(named name: String = "Demo.app", in parent: URL, version: String = "1.0") throws -> URL {
+        let appURL = parent.appendingPathComponent(name, isDirectory: true)
+        let macOSDir = appURL.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        try fm.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        try "<plist><string>\(version)</string></plist>".write(
+            to: appURL.appendingPathComponent("Contents/Info.plist"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "#!/bin/sh\necho \(version)\n".write(
+            to: macOSDir.appendingPathComponent("Demo"),
+            atomically: true,
+            encoding: .utf8
+        )
+        return appURL
+    }
+
+    @Test func macOSAppBundle_compressBrowseAndExtract_preservesAppBundleAcrossNamingAndUnwrapModes() async throws {
+        let tmp = try CoordinatorTestHelpers.makeTempDir(prefix: "AppBundleTest")
+        defer { try? fm.removeItem(at: tmp) }
+
+        let srcDir = tmp.appendingPathComponent("src", isDirectory: true)
+        try fm.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        let appURL = try makeMockAppBundle(named: "Demo.app", in: srcDir)
+
+        let engine = Bento7zEngine()
+        let coordinator = CompressionCoordinator(engine: engine)
+
+        // 1. Archive named `Demo.app.zip` (default BentoZip naming)
+        let appDotZipDir = tmp.appendingPathComponent("case_app_dot_zip", isDirectory: true)
+        try fm.createDirectory(at: appDotZipDir, withIntermediateDirectories: true)
+        let appDotZipURL = appDotZipDir.appendingPathComponent("Demo.app.zip")
+        try await engine.create(from: [appURL], to: appDotZipURL, settings: CompressionSettings(format: .zip)) { _ in }
+
+        // Browse ("点进去") shows Demo.app directly, not Contents/Info.plist
+        let browseState = AppState()
+        browseState.revealInFinderAfterExtract = false
+        browseState.unwrapSingleTopDirectory = true
+        await coordinator.browseArchive(at: appDotZipURL, appState: browseState)
+        #expect(browseState.fileEntries.map(\.name) == ["Demo.app"])
+        #expect(browseState.fileEntries.first?.isPackage == true)
+        #expect(browseState.unwrappedRootPath == nil)
+
+        // Extract `Demo.app.zip` with unwrap ON -> Demo.app (not Demo.app/Demo.app, not Demo/Contents)
+        let progress = ProgressState()
+        await coordinator.extract(appState: browseState, progressState: progress)
+        let extractedApp1 = appDotZipDir.appendingPathComponent("Demo.app")
+        #expect(fm.fileExists(atPath: extractedApp1.appendingPathComponent("Contents/Info.plist").path))
+        #expect(!fm.fileExists(atPath: extractedApp1.appendingPathComponent("Demo.app").path))
+
+        // Extract `Demo.app.zip` a second time -> Demo 2.app
+        await coordinator.extract(appState: browseState, progressState: progress)
+        let extractedApp2 = appDotZipDir.appendingPathComponent("Demo 2.app")
+        #expect(fm.fileExists(atPath: extractedApp2.appendingPathComponent("Contents/Info.plist").path))
+
+        // Extract `Demo.app.zip` with unwrap OFF -> still produces intact Demo.app (never Demo.app/Demo.app!)
+        let noUnwrapDir = tmp.appendingPathComponent("case_app_dot_zip_no_unwrap", isDirectory: true)
+        try fm.createDirectory(at: noUnwrapDir, withIntermediateDirectories: true)
+        let noUnwrapArchive = noUnwrapDir.appendingPathComponent("Demo.app.zip")
+        try fm.copyItem(at: appDotZipURL, to: noUnwrapArchive)
+
+        let noUnwrapState = AppState()
+        noUnwrapState.revealInFinderAfterExtract = false
+        noUnwrapState.unwrapSingleTopDirectory = false
+        await coordinator.browseArchive(at: noUnwrapArchive, appState: noUnwrapState)
+        await coordinator.extract(appState: noUnwrapState, progressState: progress)
+        let noUnwrapApp = noUnwrapDir.appendingPathComponent("Demo.app")
+        #expect(fm.fileExists(atPath: noUnwrapApp.appendingPathComponent("Contents/Info.plist").path))
+        #expect(!fm.fileExists(atPath: noUnwrapApp.appendingPathComponent("Demo.app").path))
+
+        // 2. Archive named `Demo-1.2.zip` (without `.app` in archive filename)
+        let plainZipDir = tmp.appendingPathComponent("case_plain_zip", isDirectory: true)
+        try fm.createDirectory(at: plainZipDir, withIntermediateDirectories: true)
+        let plainZipURL = plainZipDir.appendingPathComponent("Demo-1.2.zip")
+        try fm.copyItem(at: appDotZipURL, to: plainZipURL)
+
+        let plainState = AppState()
+        plainState.revealInFinderAfterExtract = false
+        plainState.unwrapSingleTopDirectory = true
+        await coordinator.browseArchive(at: plainZipURL, appState: plainState)
+        #expect(plainState.fileEntries.map(\.name) == ["Demo.app"])
+
+        await coordinator.extract(appState: plainState, progressState: progress)
+        let extractedFromPlain = plainZipDir.appendingPathComponent("Demo.app")
+        #expect(fm.fileExists(atPath: extractedFromPlain.appendingPathComponent("Contents/Info.plist").path))
+        #expect(!fm.fileExists(atPath: plainZipDir.appendingPathComponent("Demo-1.2").path))
+
+        // 3. Direct extraction (`extractDirectly`) of `Demo-1.2.zip` produces `Demo.app` directly
+        let directOutDir = tmp.appendingPathComponent("case_direct_extract", isDirectory: true)
+        try fm.createDirectory(at: directOutDir, withIntermediateDirectories: true)
+        let manager = try CoordinatorTestHelpers.makeInMemoryPreferencesManager()
+        manager.updatePreferences { prefs in
+            prefs.extractDestinationMode = ExtractDestinationMode.customFolder.rawValue
+            prefs.customExtractDirectory = directOutDir.path
+            prefs.unwrapSingleTopDirectory = true
+            prefs.revealInFinderAfterExtract = false
+        }
+        await coordinator.extractDirectly(archiveURL: plainZipURL, preferencesManager: manager)
+        #expect(fm.fileExists(atPath: directOutDir.appendingPathComponent("Demo.app/Contents/Info.plist").path))
+        #expect(!fm.fileExists(atPath: directOutDir.appendingPathComponent("Demo-1.2").path))
+    }
+
+    @Test func macOSPackages_finderMacOSXWrappedAndOtherPackageTypes_extractIntact() async throws {
+        let tmp = try CoordinatorTestHelpers.makeTempDir(prefix: "OtherPackagesTest")
+        defer { try? fm.removeItem(at: tmp) }
+
+        let engine = Bento7zEngine()
+        let coordinator = CompressionCoordinator(engine: engine)
+        let progress = ProgressState()
+
+        // 1. Finder-style zip with `__MACOSX` sibling next to `Demo.app`
+        let finderSrc = tmp.appendingPathComponent("finder_src", isDirectory: true)
+        try fm.createDirectory(at: finderSrc, withIntermediateDirectories: true)
+        let finderApp = try makeMockAppBundle(named: "Demo.app", in: finderSrc)
+        let macosxDir = finderSrc.appendingPathComponent("__MACOSX/Demo.app", isDirectory: true)
+        try fm.createDirectory(at: macosxDir, withIntermediateDirectories: true)
+        try "appledouble".write(to: macosxDir.appendingPathComponent("._Info.plist"), atomically: true, encoding: .utf8)
+
+        let finderOutDir = tmp.appendingPathComponent("finder_out", isDirectory: true)
+        try fm.createDirectory(at: finderOutDir, withIntermediateDirectories: true)
+        let finderZip = finderOutDir.appendingPathComponent("Demo.app.zip")
+        try await engine.create(
+            from: [finderApp, finderSrc.appendingPathComponent("__MACOSX")],
+            to: finderZip,
+            settings: CompressionSettings(format: .zip)
+        ) { _ in }
+
+        let finderState = AppState()
+        finderState.revealInFinderAfterExtract = false
+        finderState.unwrapSingleTopDirectory = true
+        await coordinator.browseArchive(at: finderZip, appState: finderState)
+        await coordinator.extract(appState: finderState, progressState: progress)
+        #expect(fm.fileExists(atPath: finderOutDir.appendingPathComponent("Demo.app/Contents/Info.plist").path))
+        #expect(!fm.fileExists(atPath: finderOutDir.appendingPathComponent("Demo.app/Demo.app").path))
+        #expect(!fm.fileExists(atPath: finderOutDir.appendingPathComponent("__MACOSX").path))
+
+        // 2. Wrapper folder containing a single package (`Release/Demo.app`)
+        let releaseDir = tmp.appendingPathComponent("release_src/Release", isDirectory: true)
+        try fm.createDirectory(at: releaseDir, withIntermediateDirectories: true)
+        _ = try makeMockAppBundle(named: "Demo.app", in: releaseDir)
+
+        let releaseOutDir = tmp.appendingPathComponent("release_out", isDirectory: true)
+        try fm.createDirectory(at: releaseOutDir, withIntermediateDirectories: true)
+        let releaseZip = releaseOutDir.appendingPathComponent("Release.zip")
+        try await engine.create(
+            from: [releaseDir],
+            to: releaseZip,
+            settings: CompressionSettings(format: .zip)
+        ) { _ in }
+
+        let releaseState = AppState()
+        releaseState.revealInFinderAfterExtract = false
+        releaseState.unwrapSingleTopDirectory = true
+        await coordinator.browseArchive(at: releaseZip, appState: releaseState)
+        #expect(releaseState.fileEntries.map(\.name) == ["Demo.app"])
+        await coordinator.extract(appState: releaseState, progressState: progress)
+        #expect(fm.fileExists(atPath: releaseOutDir.appendingPathComponent("Demo.app/Contents/Info.plist").path))
+        #expect(!fm.fileExists(atPath: releaseOutDir.appendingPathComponent("Release").path))
+
+        // 3. Other macOS package types: `.xcodeproj` and `.rtfd`
+        let projSrc = tmp.appendingPathComponent("pkg_src/Sample.xcodeproj", isDirectory: true)
+        try fm.createDirectory(at: projSrc, withIntermediateDirectories: true)
+        try "// !$*UTF8*$!".write(to: projSrc.appendingPathComponent("project.pbxproj"), atomically: true, encoding: .utf8)
+
+        let projOutDir = tmp.appendingPathComponent("proj_out", isDirectory: true)
+        try fm.createDirectory(at: projOutDir, withIntermediateDirectories: true)
+        let projZip = projOutDir.appendingPathComponent("Sample.zip")
+        try await engine.create(from: [projSrc], to: projZip, settings: CompressionSettings(format: .zip)) { _ in }
+
+        let projState = AppState()
+        projState.revealInFinderAfterExtract = false
+        projState.unwrapSingleTopDirectory = true
+        await coordinator.browseArchive(at: projZip, appState: projState)
+        #expect(projState.fileEntries.map(\.name) == ["Sample.xcodeproj"])
+        await coordinator.extract(appState: projState, progressState: progress)
+        #expect(fm.fileExists(atPath: projOutDir.appendingPathComponent("Sample.xcodeproj/project.pbxproj").path))
+        #expect(!fm.fileExists(atPath: projOutDir.appendingPathComponent("Sample").path))
+
+        let rtfdSrc = tmp.appendingPathComponent("pkg_src/Note.rtfd", isDirectory: true)
+        try fm.createDirectory(at: rtfdSrc, withIntermediateDirectories: true)
+        try "{\\rtf1 hello}".write(to: rtfdSrc.appendingPathComponent("TXT.rtf"), atomically: true, encoding: .utf8)
+
+        let rtfdOutDir = tmp.appendingPathComponent("rtfd_out", isDirectory: true)
+        try fm.createDirectory(at: rtfdOutDir, withIntermediateDirectories: true)
+        let rtfdZip = rtfdOutDir.appendingPathComponent("Note.rtfd.zip")
+        try await engine.create(from: [rtfdSrc], to: rtfdZip, settings: CompressionSettings(format: .zip)) { _ in }
+
+        let rtfdState = AppState()
+        rtfdState.revealInFinderAfterExtract = false
+        rtfdState.unwrapSingleTopDirectory = true
+        await coordinator.browseArchive(at: rtfdZip, appState: rtfdState)
+        #expect(rtfdState.fileEntries.map(\.name) == ["Note.rtfd"])
+        await coordinator.extract(appState: rtfdState, progressState: progress)
+        #expect(fm.fileExists(atPath: rtfdOutDir.appendingPathComponent("Note.rtfd/TXT.rtf").path))
+        #expect(!fm.fileExists(atPath: rtfdOutDir.appendingPathComponent("Note.rtfd/Note.rtfd").path))
+    }
+
+    @Test func macOSAppBundle_overwriteReplacesAtomicallyWithoutMergingStaleFiles() async throws {
+        let tmp = try CoordinatorTestHelpers.makeTempDir(prefix: "AppOverwriteTest")
+        defer { try? fm.removeItem(at: tmp) }
+
+        let srcDir = tmp.appendingPathComponent("src", isDirectory: true)
+        try fm.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        let v2App = try makeMockAppBundle(named: "Demo.app", in: srcDir, version: "2.0")
+
+        let engine = Bento7zEngine()
+        let outDir = tmp.appendingPathComponent("out", isDirectory: true)
+        try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+        let archiveURL = outDir.appendingPathComponent("Demo.zip")
+        try await engine.create(from: [v2App], to: archiveURL, settings: CompressionSettings(format: .zip)) { _ in }
+
+        // Pre-create an older Demo.app containing a stale file that must not survive atomic overwrite.
+        let existingApp = try makeMockAppBundle(named: "Demo.app", in: outDir, version: "1.0")
+        let staleFile = existingApp.appendingPathComponent("Contents/stale.txt")
+        try "old-leftover".write(to: staleFile, atomically: true, encoding: .utf8)
+
+        let coordinator = CompressionCoordinator(engine: engine)
+        let appState = AppState()
+        appState.revealInFinderAfterExtract = false
+        appState.unwrapSingleTopDirectory = true
+        appState.extractConflictPolicy = .overwrite
+        await coordinator.browseArchive(at: archiveURL, appState: appState)
+
+        let progress = ProgressState()
+        await coordinator.extract(appState: appState, progressState: progress)
+
+        let plist = try String(contentsOf: existingApp.appendingPathComponent("Contents/Info.plist"), encoding: .utf8)
+        #expect(plist.contains("2.0"))
+        #expect(!fm.fileExists(atPath: staleFile.path))
+
+        // Selective extraction overwrite of a package inside a multi-item archive also replaces atomically.
+        let readme = srcDir.appendingPathComponent("README.txt")
+        try "notes".write(to: readme, atomically: true, encoding: .utf8)
+        let multiArchive = outDir.appendingPathComponent("Multi.zip")
+        try await engine.create(from: [v2App, readme], to: multiArchive, settings: CompressionSettings(format: .zip)) { _ in }
+
+        try "stale-again".write(to: staleFile, atomically: true, encoding: .utf8)
+        let multiState = AppState()
+        multiState.revealInFinderAfterExtract = false
+        multiState.extractConflictPolicy = .overwrite
+        await coordinator.browseArchive(at: multiArchive, appState: multiState)
+        let appEntry = try #require(multiState.fileEntries.first(where: { $0.name == "Demo.app" }))
+
+        await coordinator.extract(appState: multiState, progressState: progress, entries: [appEntry])
+        #expect(!fm.fileExists(atPath: staleFile.path))
+        #expect(fm.fileExists(atPath: existingApp.appendingPathComponent("Contents/Info.plist").path))
+    }
 }

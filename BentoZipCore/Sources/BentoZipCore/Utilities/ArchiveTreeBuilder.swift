@@ -190,6 +190,7 @@ public enum ArchiveTreeBuilder {
             result.reserveCapacity(node.children.count)
             for (_, child) in node.children {
                 let children = child.isDirectory ? convert(node: child) : nil
+                let isPackage = child.isDirectory && PackageTypeDetector.isPackageName(child.name)
                 let entry = FileEntry(
                     url: URL(fileURLWithPath: "/archive-root/" + child.relativePath),
                     name: child.name,
@@ -201,7 +202,8 @@ public enum ArchiveTreeBuilder {
                     isEncrypted: child.isEncrypted,
                     isFromArchive: true,
                     archiveRelativePath: child.archivePath,
-                    children: children
+                    children: children,
+                    isPackage: isPackage
                 )
                 result.append(entry)
             }
@@ -211,11 +213,32 @@ public enum ArchiveTreeBuilder {
             }
         }
 
+        let archiveStemIsPackage: Bool = archiveURL.map {
+            PackageTypeDetector.isPackageName(PathUtils.splitArchiveName($0.lastPathComponent).stem)
+        } ?? false
+
+        func leadsToSinglePackage(_ entries: [FileEntry]) -> Bool {
+            var current = entries
+            while current.count == 1, let first = current.first, first.isDirectory {
+                if first.isPackage { return true }
+                guard let children = first.children else { return false }
+                current = children
+            }
+            return false
+        }
+
         func unwrapSingleDirectory(
             _ entries: [FileEntry],
             currentRoot: String? = nil
         ) -> (entries: [FileEntry], unwrappedRootPath: String?) {
-            if entries.count == 1, let first = entries.first, first.isDirectory, let children = first.children {
+            if entries.count == 1,
+               let first = entries.first,
+               first.isDirectory,
+               !first.isPackage,
+               let children = first.children {
+                if archiveStemIsPackage && !leadsToSinglePackage(children) {
+                    return (entries, currentRoot)
+                }
                 let rawRoot = first.archiveRelativePath ?? first.name
                 let cleanRoot = normalizedRelativePath(rawRoot)
                 return unwrapSingleDirectory(children, currentRoot: cleanRoot.isEmpty ? currentRoot : cleanRoot)

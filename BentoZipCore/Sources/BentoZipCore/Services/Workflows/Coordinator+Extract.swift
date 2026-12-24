@@ -125,14 +125,11 @@ extension CompressionCoordinator {
                     appState.archivePassword = matchedVaultPassword
                 }
 
-                if isFullExtract && shouldUnwrap {
-                    await Self.unwrapSingleTopDirectory(at: stage)
-                }
-                try Task.checkCancellation()
-
-                let mergeResult = try await self.mergeStagedContents(
+                let mergeResult = try await self.finalizeStagedExtraction(
                     from: stage,
-                    into: destinationURL,
+                    destinationURL: destinationURL,
+                    isFullExtract: isFullExtract,
+                    shouldUnwrap: shouldUnwrap,
                     initialPolicy: conflictPolicy,
                     appState: appState
                 )
@@ -383,14 +380,11 @@ extension CompressionCoordinator {
                 }
                 try Task.checkCancellation()
 
-                if shouldUnwrap {
-                    await Self.unwrapSingleTopDirectory(at: stage)
-                }
-                try Task.checkCancellation()
-
-                let mergeResult = try await self.mergeStagedContents(
+                let mergeResult = try await self.finalizeStagedExtraction(
                     from: stage,
-                    into: destinationURL,
+                    destinationURL: destinationURL,
+                    isFullExtract: true,
+                    shouldUnwrap: shouldUnwrap,
                     initialPolicy: conflictPolicy,
                     appState: nil
                 )

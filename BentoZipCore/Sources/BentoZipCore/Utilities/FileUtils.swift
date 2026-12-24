@@ -117,7 +117,7 @@ enum FileUtils {
         guard isDirectory(at: directoryURL) else { return [] }
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directoryURL,
-            includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .localizedNameKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .localizedNameKey],
             options: []
         )) ?? []
         return contents
@@ -126,8 +126,9 @@ enum FileUtils {
     }
 
     private static func makeShallowEntry(for url: URL) -> FileEntry {
-        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .localizedNameKey])
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .localizedNameKey])
         let isDir = values?.isDirectory == true
+        let isPkg = isDir && (values?.isPackage == true || PackageTypeDetector.isPackageName(url.lastPathComponent))
         return FileEntry(
             url: url,
             name: values?.localizedName ?? url.lastPathComponent,
@@ -136,7 +137,8 @@ enum FileUtils {
             modificationDate: values?.contentModificationDate,
             isFromArchive: false,
             children: nil,
-            hasLoadedChildren: !isDir
+            hasLoadedChildren: !isDir,
+            isPackage: isPkg
         )
     }
 

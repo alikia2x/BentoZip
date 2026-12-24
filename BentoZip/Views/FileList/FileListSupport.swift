@@ -8,18 +8,56 @@ enum FileKindCache {
     private static var cache: [String: String] = [:]
 
     static func localizedKind(for node: FileNode) -> String {
-        localizedKind(isDirectory: node.isDirectory, pathExtension: node.url.pathExtension)
+        localizedKind(
+            isDirectory: node.isDirectory,
+            isPackage: node.isPackage,
+            url: node.url,
+            name: node.name,
+            isFromArchive: node.isFromArchive
+        )
     }
 
     static func localizedKind(for entry: FileEntry) -> String {
-        localizedKind(isDirectory: entry.isDirectory, pathExtension: entry.url.pathExtension)
+        localizedKind(
+            isDirectory: entry.isDirectory,
+            isPackage: entry.isPackage,
+            url: entry.url,
+            name: entry.name,
+            isFromArchive: entry.isFromArchive
+        )
     }
 
-    private static func localizedKind(isDirectory: Bool, pathExtension: String) -> String {
+    private static func localizedKind(
+        isDirectory: Bool,
+        isPackage: Bool,
+        url: URL,
+        name: String,
+        isFromArchive: Bool
+    ) -> String {
+        if isPackage {
+            let effectiveName = url.pathExtension.isEmpty ? name : url.lastPathComponent
+            let ext = (effectiveName as NSString).pathExtension.lowercased()
+            let cacheKey = ext.isEmpty ? "__pkg__" : "pkg:\(ext)"
+            if let cached = cache[cacheKey] {
+                return cached
+            }
+            let kind: String
+            if !isFromArchive,
+               let localized = try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey]).localizedTypeDescription,
+               !localized.isEmpty {
+                kind = localized
+            } else if let detected = PackageTypeDetector.localizedKindDescription(forName: effectiveName) {
+                kind = detected
+            } else {
+                kind = String(localized: "Package")
+            }
+            cache[cacheKey] = kind
+            return kind
+        }
         if isDirectory {
             return String(localized: "Folder")
         }
-        let ext = pathExtension.lowercased()
+        let ext = url.pathExtension.lowercased()
         if ext.isEmpty {
             return String(localized: "Document")
         }
@@ -74,8 +112,10 @@ enum FileListTreeSupport {
                 let rDate = rhs.modificationDate ?? .distantPast
                 comparison = lDate.compare(rDate)
             case "size":
-                let lSize = lhs.isDirectory && lhs.size <= 0 ? -1 : lhs.size
-                let rSize = rhs.isDirectory && rhs.size <= 0 ? -1 : rhs.size
+                let lRaw = (lhs.isPackage && lhs.isFromArchive) ? lhs.archiveTotalSize : lhs.size
+                let rRaw = (rhs.isPackage && rhs.isFromArchive) ? rhs.archiveTotalSize : rhs.size
+                let lSize = lhs.isDirectory && lRaw <= 0 ? -1 : lRaw
+                let rSize = rhs.isDirectory && rRaw <= 0 ? -1 : rRaw
                 comparison = compareInt64(lSize, rSize)
             case "packed":
                 let lPacked = lhs.isDirectory ? -1 : (lhs.packedSize ?? -1)

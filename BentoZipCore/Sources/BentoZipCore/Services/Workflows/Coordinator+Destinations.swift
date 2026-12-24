@@ -333,7 +333,9 @@ extension CompressionCoordinator {
                     continue
                 }
 
-                if srcStat.isDirectory && destStat.isDirectory {
+                let isPackageConflict = PackageTypeDetector.isPackageDirectory(at: srcItem)
+                    || PackageTypeDetector.isPackageDirectory(at: destItem)
+                if srcStat.isDirectory && destStat.isDirectory && !isPackageConflict {
                     try await mergeDirectory(from: srcItem, into: destItem, isTopLevel: false)
                     try? fm.removeItem(at: srcItem)
                     if isTopLevel { mergedTopLevelURLs.append(destItem) }
@@ -483,35 +485,203 @@ extension CompressionCoordinator {
         }
     }
 
-    nonisolated static func unwrapSingleTopDirectory(at url: URL) async {
+    func finalizeStagedExtraction(
+        from stage: URL,
+        destinationURL: URL,
+        isFullExtract: Bool,
+        shouldUnwrap: Bool,
+        initialPolicy: ExtractConflictPolicy,
+        appState: AppState?
+    ) async throws -> (finalDestinationURL: URL, mergedTopLevelURLs: [URL]) {
+        let destinationIsPackageName = isFullExtract
+            && PackageTypeDetector.isPackageName(destinationURL.lastPathComponent)
+
+        if isFullExtract && shouldUnwrap {
+            await Self.unwrapSingleTopDirectory(
+                at: stage,
+                destinationIsPackageName: destinationIsPackageName
+            )
+        }
+        try Task.checkCancellation()
+
+        if isFullExtract,
+           (shouldUnwrap || destinationIsPackageName),
+           let packageURL = await Self.findSingleStagedPackageURL(in: stage) {
+            let baseDirectory = destinationURL.deletingLastPathComponent()
+            return try Self.placeStagedPackage(
+                packageURL,
+                into: baseDirectory,
+                initialPolicy: initialPolicy
+            )
+        }
+
+        return try await mergeStagedContents(
+            from: stage,
+            into: destinationURL,
+            initialPolicy: initialPolicy,
+            appState: appState
+        )
+    }
+
+    nonisolated static func unwrapSingleTopDirectory(
+        at url: URL,
+        destinationIsPackageName: Bool = false
+    ) async {
         await Task.detached(priority: .userInitiated) {
-            unwrapSingleTopDirectorySync(at: url)
+            unwrapSingleTopDirectorySync(
+                at: url,
+                destinationIsPackageName: destinationIsPackageName
+            )
         }.value
     }
 
-    private nonisolated static func unwrapSingleTopDirectorySync(at url: URL) {
+    nonisolated static func findSingleStagedPackageURL(in stagingDir: URL) async -> URL? {
+        await Task.detached(priority: .userInitiated) {
+            findSingleStagedPackageURLSync(in: stagingDir)
+        }.value
+    }
+
+    private nonisolated static func isArchiveMetadataJunk(_ name: String) -> Bool {
+        name == "__MACOSX" || name == ".DS_Store"
+    }
+
+    private nonisolated static func meaningfulContents(at url: URL) -> [URL]? {
         let fm = FileManager.default
-        guard let contents = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: []),
-              contents.count == 1 else { return }
+        guard let contents = try? fm.contentsOfDirectory(
+            at: url,
+            includingPropertiesForKeys: nil,
+            options: []
+        ) else {
+            return nil
+        }
+        return contents.filter { !isArchiveMetadataJunk($0.lastPathComponent) }
+    }
 
-        let wrapper = contents[0]
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: wrapper.path, isDirectory: &isDir), isDir.boolValue else { return }
-
-        // Rename wrapper first so a child with the exact same name as wrapper can still move cleanly.
-        let stagingWrapper = url.appendingPathComponent(".bentozip_unwrap_\(UUID().uuidString)")
-        do {
-            try fm.moveItem(at: wrapper, to: stagingWrapper)
-            let children = try fm.contentsOfDirectory(at: stagingWrapper, includingPropertiesForKeys: nil, options: [])
-            for child in children {
-                let target = url.appendingPathComponent(child.lastPathComponent)
-                try fm.moveItem(at: child, to: target)
+    private nonisolated static func leadsToSinglePackageDirectory(at url: URL) -> Bool {
+        var current = url
+        for _ in 0..<16 {
+            guard let children = meaningfulContents(at: current),
+                  children.count == 1 else {
+                return false
             }
-            try fm.removeItem(at: stagingWrapper)
-        } catch {
-            // Best-effort rollback if staging failed halfway
-            if fm.fileExists(atPath: stagingWrapper.path) && !fm.fileExists(atPath: wrapper.path) {
-                try? fm.moveItem(at: stagingWrapper, to: wrapper)
+            let child = children[0]
+            let status = Bento7zPathSafety.itemStatus(at: child)
+            guard status.exists, status.isDirectory else { return false }
+            if PackageTypeDetector.isPackageDirectory(at: child) {
+                return true
+            }
+            current = child
+        }
+        return false
+    }
+
+    private nonisolated static func findSingleStagedPackageURLSync(in stagingDir: URL) -> URL? {
+        guard let meaningful = meaningfulContents(at: stagingDir),
+              meaningful.count == 1 else {
+            return nil
+        }
+        let candidate = meaningful[0]
+        return PackageTypeDetector.isPackageDirectory(at: candidate) ? candidate : nil
+    }
+
+    private nonisolated static func placeStagedPackage(
+        _ packageURL: URL,
+        into parentDirectory: URL,
+        initialPolicy: ExtractConflictPolicy
+    ) throws -> (finalDestinationURL: URL, mergedTopLevelURLs: [URL]) {
+        let fm = FileManager.default
+        try fm.createDirectory(at: parentDirectory, withIntermediateDirectories: true)
+        let proposedURL = parentDirectory.appendingPathComponent(packageURL.lastPathComponent)
+
+        if !Bento7zPathSafety.itemExists(at: proposedURL) {
+            try fm.moveItem(at: packageURL, to: proposedURL)
+            return (proposedURL, [proposedURL])
+        }
+
+        switch initialPolicy {
+        case .overwrite:
+            let backupURL = parentDirectory.appendingPathComponent(".bentozip_bak_\(UUID().uuidString)")
+            try fm.moveItem(at: proposedURL, to: backupURL)
+            do {
+                try fm.moveItem(at: packageURL, to: proposedURL)
+                try? fm.removeItem(at: backupURL)
+            } catch {
+                if !Bento7zPathSafety.itemExists(at: proposedURL) {
+                    try? fm.moveItem(at: backupURL, to: proposedURL)
+                }
+                throw error
+            }
+            return (proposedURL, [proposedURL])
+
+        case .skip:
+            try? fm.removeItem(at: packageURL)
+            return (proposedURL, [])
+
+        case .rename, .ask:
+            let uniqueURL = PathUtils.uniqueFileURL(for: proposedURL)
+            try fm.moveItem(at: packageURL, to: uniqueURL)
+            return (uniqueURL, [uniqueURL])
+        }
+    }
+
+    private nonisolated static func unwrapSingleTopDirectorySync(
+        at url: URL,
+        destinationIsPackageName: Bool = false
+    ) {
+        let fm = FileManager.default
+        for _ in 0..<16 {
+            guard let contents = try? fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: nil,
+                options: []
+            ) else {
+                return
+            }
+            let meaningful = contents.filter { !isArchiveMetadataJunk($0.lastPathComponent) }
+            guard meaningful.count == 1 else { return }
+
+            let wrapper = meaningful[0]
+            let wrapperStatus = Bento7zPathSafety.itemStatus(at: wrapper)
+            guard wrapperStatus.exists, wrapperStatus.isDirectory else { return }
+            guard !PackageTypeDetector.isPackageDirectory(at: wrapper) else { return }
+
+            if destinationIsPackageName && !leadsToSinglePackageDirectory(at: wrapper) {
+                return
+            }
+
+            guard let wrapperChildren = try? fm.contentsOfDirectory(
+                at: wrapper,
+                includingPropertiesForKeys: nil,
+                options: []
+            ), !wrapperChildren.isEmpty else {
+                return
+            }
+
+            // Discard sibling macOS archive junk (such as __MACOSX) when unwrapping a single wrapper folder.
+            for item in contents where item != wrapper && isArchiveMetadataJunk(item.lastPathComponent) {
+                try? fm.removeItem(at: item)
+            }
+
+            // Rename wrapper first so a child with the exact same name as wrapper can still move cleanly.
+            let stagingWrapper = url.appendingPathComponent(".bentozip_unwrap_\(UUID().uuidString)")
+            do {
+                try fm.moveItem(at: wrapper, to: stagingWrapper)
+                let children = try fm.contentsOfDirectory(
+                    at: stagingWrapper,
+                    includingPropertiesForKeys: nil,
+                    options: []
+                )
+                for child in children {
+                    let target = url.appendingPathComponent(child.lastPathComponent)
+                    try fm.moveItem(at: child, to: target)
+                }
+                try fm.removeItem(at: stagingWrapper)
+            } catch {
+                // Best-effort rollback if staging failed halfway
+                if fm.fileExists(atPath: stagingWrapper.path) && !fm.fileExists(atPath: wrapper.path) {
+                    try? fm.moveItem(at: stagingWrapper, to: wrapper)
+                }
+                return
             }
         }
     }

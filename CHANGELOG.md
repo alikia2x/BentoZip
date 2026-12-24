@@ -4,6 +4,12 @@ All notable changes to BentoZip are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-24
+
+### Fixed
+- Preserved macOS application bundles (`.app`) and other macOS package/bundle directories (such as `.xcodeproj`, `.xcworkspace`, `.rtfd`, `.framework`, `.bundle`, `.pages`, `.numbers`, `.key`, `.dSYM`, and Finder-created archives with `__MACOSX`) intact when browsing and extracting archives, instead of unwrapping them into their internal contents or double-wrapping them.
+- Replaced colliding macOS packages atomically during extraction overwrite rather than merging files into an existing bundle, and rendered package icons, localized kinds, sizes, and drag-out UTIs natively in the file list.
+
 ## [1.2.0] - 2026-12-15
 
 ### Added

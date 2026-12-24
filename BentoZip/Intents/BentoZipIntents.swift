@@ -142,6 +142,7 @@ struct ExtractArchiveIntent: AppIntent {
         let normalizedPassword: String? = (password?.isEmpty == false) ? password : nil
 
         let destinationDir: URL
+        let explicitDestinationProvided = (destination?.fileURL != nil)
         var createdDestinationInWorkDir = false
         if let destURL = destination?.fileURL {
             var isDir: ObjCBool = false
@@ -157,9 +158,7 @@ struct ExtractArchiveIntent: AppIntent {
                 folderName.isEmpty ? "Extracted" : folderName,
                 isDirectory: true
             )
-            let resolved = IntentFileSupport.uniqueDirectoryURL(preferred: candidate)
-            try FileManager.default.createDirectory(at: resolved, withIntermediateDirectories: true)
-            destinationDir = resolved
+            destinationDir = IntentFileSupport.uniqueDirectoryURL(preferred: candidate)
         } else {
             let tempOut = workDir.appendingPathComponent("extracted", isDirectory: true)
             try FileManager.default.createDirectory(at: tempOut, withIntermediateDirectories: true)
@@ -167,24 +166,57 @@ struct ExtractArchiveIntent: AppIntent {
             createdDestinationInWorkDir = true
         }
 
+        let stageDir = workDir.appendingPathComponent("stage", isDirectory: true)
+        try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+
         try await Bento7zEngine().extract(
             archiveURL: archiveURL,
             entries: nil,
-            to: destinationDir,
+            to: stageDir,
             password: normalizedPassword,
             onProgress: { _ in }
         )
 
-        let topItems = (try? FileManager.default.contentsOfDirectory(
-            at: destinationDir,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
+        let fm = FileManager.default
+        let stageContents = (try? fm.contentsOfDirectory(
+            at: stageDir,
+            includingPropertiesForKeys: nil,
+            options: []
         )) ?? []
+        let meaningfulStage = stageContents.filter {
+            $0.lastPathComponent != "__MACOSX" && $0.lastPathComponent != ".DS_Store"
+        }
+
+        let finalDestinationURL: URL
+        let topItems: [URL]
+        if !explicitDestinationProvided,
+           !createdDestinationInWorkDir,
+           meaningfulStage.count == 1,
+           PackageTypeDetector.isPackageDirectory(at: meaningfulStage[0]) {
+            let pkg = meaningfulStage[0]
+            let parent = destinationDir.deletingLastPathComponent()
+            let target = IntentFileSupport.uniqueURL(in: parent, preferredName: pkg.lastPathComponent)
+            try fm.moveItem(at: pkg, to: target)
+            finalDestinationURL = target
+            topItems = [target]
+        } else {
+            try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+            for item in stageContents {
+                let target = IntentFileSupport.uniqueURL(in: destinationDir, preferredName: item.lastPathComponent)
+                try fm.moveItem(at: item, to: target)
+            }
+            finalDestinationURL = destinationDir
+            topItems = (try? fm.contentsOfDirectory(
+                at: destinationDir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            )) ?? []
+        }
 
         let outputFiles: [IntentFile]
         if createdDestinationInWorkDir {
             var collected: [IntentFile] = []
-            if let enumerator = FileManager.default.enumerator(
+            if let enumerator = fm.enumerator(
                 at: destinationDir,
                 includingPropertiesForKeys: [.isRegularFileKey],
                 options: [.skipsHiddenFiles]
@@ -201,14 +233,20 @@ struct ExtractArchiveIntent: AppIntent {
         } else {
             outputFiles = topItems.map { url in
                 let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
-                let type: UTType = (values?.isDirectory == true)
-                    ? .folder
-                    : (UTType(filenameExtension: url.pathExtension) ?? .data)
+                let type: UTType
+                if PackageTypeDetector.isPackageDirectory(at: url),
+                   let pkgType = PackageTypeDetector.packageType(forName: url.lastPathComponent) {
+                    type = pkgType
+                } else if values?.isDirectory == true {
+                    type = .folder
+                } else {
+                    type = UTType(filenameExtension: url.pathExtension) ?? .data
+                }
                 return IntentFile(fileURL: url, filename: url.lastPathComponent, type: type)
             }
         }
 
-        let summary = String(localized: "Extracted \(topItems.count) items to \(destinationDir.lastPathComponent).")
+        let summary = String(localized: "Extracted \(topItems.count) items to \(finalDestinationURL.lastPathComponent).")
         return .result(value: outputFiles, dialog: IntentDialog("\(summary)"))
     }
 }

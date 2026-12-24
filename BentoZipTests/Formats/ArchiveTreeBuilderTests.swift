@@ -110,4 +110,115 @@ struct ArchiveTreeBuilderTests {
             #expect(entry.url.standardizedFileURL.path.hasPrefix("/archive-root/"))
         }
     }
+
+    @Test func packageTypeDetector_recognizesMacOSPackagesAndRejectsRegularFolders() throws {
+        let packageNames = [
+            "BentoZip.app",
+            "MyApp.xcodeproj",
+            "Workspace.xcworkspace",
+            "Notes.rtfd",
+            "Sparkle.framework",
+            "Audio.bundle",
+            "Filter.plugin",
+            "Deck.key",
+            "Budget.numbers",
+            "Report.pages",
+            "Crash.dSYM",
+            "Backup.sparsebundle",
+            "Linux.utm"
+        ]
+        for name in packageNames {
+            #expect(PackageTypeDetector.isPackageName(name), "Expected package: \(name)")
+        }
+
+        let regularNames = [
+            "Documents",
+            "Project.v1.0",
+            "src",
+            "conf.d",
+            ".hidden",
+            "README.txt"
+        ]
+        for name in regularNames {
+            #expect(!PackageTypeDetector.isPackageName(name), "Unexpected package: \(name)")
+        }
+
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("PkgDetectorTests_\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tmp) }
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+
+        let appDir = tmp.appendingPathComponent("Demo.app/Contents", isDirectory: true)
+        try fm.createDirectory(at: appDir, withIntermediateDirectories: true)
+        let appURL = tmp.appendingPathComponent("Demo.app", isDirectory: true)
+        let regularFile = tmp.appendingPathComponent("fake.app")
+        try "not a dir".write(to: regularFile, atomically: true, encoding: .utf8)
+        let symlinkURL = tmp.appendingPathComponent("Link.app")
+        try fm.createSymbolicLink(at: symlinkURL, withDestinationURL: appURL)
+
+        #expect(PackageTypeDetector.isPackageDirectory(at: appURL))
+        #expect(!PackageTypeDetector.isPackageDirectory(at: regularFile))
+        #expect(!PackageTypeDetector.isPackageDirectory(at: symlinkURL))
+    }
+
+    @Test func buildTree_preservesMacOSPackageRootEvenWhenUnwrapEnabled() {
+        let appFlat: [ArchiveTreeBuilder.FlatEntry] = [
+            .init(path: "Demo.app", name: "Demo.app", isDirectory: true, size: 0),
+            .init(path: "Demo.app/Contents", name: "Contents", isDirectory: true, size: 0),
+            .init(path: "Demo.app/Contents/Info.plist", name: "Info.plist", isDirectory: false, size: 128),
+            .init(path: "Demo.app/Contents/MacOS/Demo", name: "Demo", isDirectory: false, size: 2048)
+        ]
+
+        let appBuilt = ArchiveTreeBuilder.buildTreeWithMetadata(
+            from: appFlat,
+            archiveURL: URL(fileURLWithPath: "/tmp/Demo.app.zip"),
+            unwrapSingleTopDirectory: true
+        )
+        #expect(appBuilt.unwrappedRootPath == nil)
+        #expect(appBuilt.entries.count == 1)
+        #expect(appBuilt.entries[0].name == "Demo.app")
+        #expect(appBuilt.entries[0].isDirectory)
+        #expect(appBuilt.entries[0].isPackage)
+        #expect(appBuilt.entries[0].children?.map(\.name) == ["Contents"])
+
+        // Wrapper folder around a package unwraps the wrapper, then stops at the package itself.
+        let wrappedAppFlat: [ArchiveTreeBuilder.FlatEntry] = [
+            .init(path: "Release/Demo.app/Contents/Info.plist", name: "Info.plist", isDirectory: false, size: 64),
+            .init(path: "Release/Demo.app/Contents/MacOS/Demo", name: "Demo", isDirectory: false, size: 1024)
+        ]
+        let wrappedBuilt = ArchiveTreeBuilder.buildTreeWithMetadata(
+            from: wrappedAppFlat,
+            archiveURL: URL(fileURLWithPath: "/tmp/Release.zip"),
+            unwrapSingleTopDirectory: true
+        )
+        #expect(wrappedBuilt.unwrappedRootPath == "Release")
+        #expect(wrappedBuilt.entries.count == 1)
+        #expect(wrappedBuilt.entries[0].name == "Demo.app")
+        #expect(wrappedBuilt.entries[0].isPackage)
+
+        // Other macOS package types (.xcodeproj, .rtfd, .framework) are also preserved.
+        for pkg in ["Sample.xcodeproj/project.pbxproj", "Note.rtfd/TXT.rtf", "Kit.framework/Versions/A/Kit"] {
+            let rootName = String(pkg.split(separator: "/").first!)
+            let built = ArchiveTreeBuilder.buildTreeWithMetadata(
+                from: [.init(path: pkg, name: String(pkg.split(separator: "/").last!), isDirectory: false, size: 42)],
+                unwrapSingleTopDirectory: true
+            )
+            #expect(built.unwrappedRootPath == nil)
+            #expect(built.entries.map(\.name) == [rootName])
+            #expect(built.entries.first?.isPackage == true)
+        }
+
+        // Archive whose own stem is a package name does not unwrap interior `Contents/` directory.
+        let bareInterior: [ArchiveTreeBuilder.FlatEntry] = [
+            .init(path: "Contents/Info.plist", name: "Info.plist", isDirectory: false, size: 64),
+            .init(path: "Contents/MacOS/Demo", name: "Demo", isDirectory: false, size: 512)
+        ]
+        let interiorBuilt = ArchiveTreeBuilder.buildTreeWithMetadata(
+            from: bareInterior,
+            archiveURL: URL(fileURLWithPath: "/tmp/Demo.app.zip"),
+            unwrapSingleTopDirectory: true
+        )
+        #expect(interiorBuilt.unwrappedRootPath == nil)
+        #expect(interiorBuilt.entries.map(\.name) == ["Contents"])
+    }
 }

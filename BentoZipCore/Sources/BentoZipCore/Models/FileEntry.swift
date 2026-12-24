@@ -6,6 +6,7 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
     public let url: URL
     public let name: String
     public let isDirectory: Bool
+    public let isPackage: Bool
     public var size: Int64
     public let packedSize: Int64?
     public let modificationDate: Date?
@@ -29,12 +30,19 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
         isFromArchive: Bool = false,
         archiveRelativePath: String? = nil,
         children: [FileEntry]? = nil,
-        hasLoadedChildren: Bool? = nil
+        hasLoadedChildren: Bool? = nil,
+        isPackage: Bool? = nil
     ) {
         self.id = id
         self.url = url
         self.name = name
         self.isDirectory = isDirectory
+        self.isPackage = isPackage ?? (
+            isDirectory && (
+                PackageTypeDetector.isPackageName(url.lastPathComponent)
+                    || PackageTypeDetector.isPackageName(name)
+            )
+        )
         self.size = size
         self.packedSize = packedSize
         self.modificationDate = modificationDate

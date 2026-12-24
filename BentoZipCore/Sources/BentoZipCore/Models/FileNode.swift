@@ -8,6 +8,7 @@ public final class FileNode: Identifiable {
     public let url: URL
     public let name: String
     public let isDirectory: Bool
+    public let isPackage: Bool
     public var size: Int64 {
         didSet {
             if isFromArchive && size != oldValue {
@@ -72,12 +73,19 @@ public final class FileNode: Identifiable {
         archiveRelativePath: String? = nil,
         parent: FileNode? = nil,
         children: [FileNode]? = nil,
-        hasLoadedChildren: Bool? = nil
+        hasLoadedChildren: Bool? = nil,
+        isPackage: Bool? = nil
     ) {
         self.id = id
         self.url = url
         self.name = name
         self.isDirectory = isDirectory
+        self.isPackage = isPackage ?? (
+            isDirectory && (
+                PackageTypeDetector.isPackageName(url.lastPathComponent)
+                    || PackageTypeDetector.isPackageName(name)
+            )
+        )
         self.size = size
         self.packedSize = packedSize
         self.modificationDate = modificationDate
@@ -109,7 +117,8 @@ public final class FileNode: Identifiable {
             archiveRelativePath: entry.archiveRelativePath,
             parent: parent,
             children: nil,
-            hasLoadedChildren: entry.hasLoadedChildren
+            hasLoadedChildren: entry.hasLoadedChildren,
+            isPackage: entry.isPackage
         )
         if let entryChildren = entry.children {
             self.children = entryChildren.map { FileNode(entry: $0, parent: self) }
@@ -133,7 +142,8 @@ public final class FileNode: Identifiable {
             isFromArchive: isFromArchive,
             archiveRelativePath: archiveRelativePath,
             children: includeChildren ? children?.map { $0.toFileEntry(includeChildren: true) } : nil,
-            hasLoadedChildren: hasLoadedChildren
+            hasLoadedChildren: hasLoadedChildren,
+            isPackage: isPackage
         )
     }
 }

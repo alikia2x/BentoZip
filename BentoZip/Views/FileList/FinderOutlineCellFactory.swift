@@ -59,8 +59,9 @@ enum FinderOutlineCellFactory {
                 view.configureStyle(alignment: .right, monospacedDigits: true)
             }
             if node.isDirectory {
-                if node.size > 0 {
-                    cell.setText(FileListFormatters.byteFormatter.string(fromByteCount: node.size), isPlaceholder: false)
+                let effectiveSize = (node.isPackage && node.isFromArchive) ? node.archiveTotalSize : node.size
+                if effectiveSize > 0 {
+                    cell.setText(FileListFormatters.byteFormatter.string(fromByteCount: effectiveSize), isPlaceholder: false)
                 } else {
                     cell.setText("--", isPlaceholder: true)
                 }
